@@ -1,0 +1,113 @@
+package de.crafterteam.cookies;
+
+import de.crafterteam.cookies.game.GameListener;
+import de.crafterteam.cookies.game.GameManager;
+import de.crafterteam.cookies.stats.Stats;
+import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents;
+import org.bukkit.Bukkit;
+import org.bukkit.Location;
+import org.bukkit.World;
+import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.plugin.java.JavaPlugin;
+
+import java.io.ByteArrayOutputStream;
+import java.io.DataOutputStream;
+import java.io.IOException;
+import java.util.List;
+import java.util.Locale;
+
+public final class CookiesPlugin extends JavaPlugin implements Listener {
+
+    private GameManager games;
+    private Stats stats;
+
+    @Override
+    public void onEnable() {
+        saveDefaultConfig();
+        getConfig().options().copyDefaults(true);
+        saveConfig();
+        de.crafterteam.cookies.game.ItemsAccess.init(this);
+        stats = new Stats(this);
+        stats.load();
+        games = new GameManager(this);
+        games.cleanupLeftovers();
+        getServer().getPluginManager().registerEvents(new GameListener(this), this);
+        getServer().getPluginManager().registerEvents(this, this);
+        getServer().getMessenger().registerOutgoingPluginChannel(this, "BungeeCord");
+        Bukkit.getScheduler().runTaskTimer(this, stats::save, 20L * 300, 20L * 300);
+
+        CookiesCommand cmd = new CookiesCommand(this);
+        getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS, e -> {
+            e.registrar().register("cookies", "Cookies – Kekse sammeln, Cube füllen", List.of("keks", "kekse", "ck"), cmd);
+            if (getConfig().getBoolean("shortcuts.enabled", true)) {
+                for (String s : getConfig().getStringList("shortcuts.commands")) {
+                    String n = s.toLowerCase(Locale.ROOT).trim();
+                    if (n.isEmpty() || n.equals("cookies")) continue;
+                    try {
+                        e.registrar().register(n, "Cookies: /cookies " + n, cmd.shortcut(n));
+                    } catch (RuntimeException ex) {
+                        getLogger().warning("Kurzbefehl /" + n + " nicht registriert: " + ex.getMessage());
+                    }
+                }
+            }
+        });
+        // Erste Runde vorbereiten, damit der erste Spieler nicht warten muss
+        Bukkit.getScheduler().runTaskLater(this, () -> games.lobby(), 40L);
+        getLogger().info("Cookies aktiv – " + games.variants().size() + " Map-Varianten.");
+    }
+
+    @Override
+    public void onDisable() {
+        if (games != null) games.shutdownAll();
+        if (stats != null) stats.save();
+    }
+
+    public GameManager games() { return games; }
+    public Stats stats() { return stats; }
+
+    @EventHandler
+    public void onJoin(PlayerJoinEvent e) {
+        if (!getConfig().getBoolean("auto-join", true)) return;
+        Player p = e.getPlayer();
+        Bukkit.getScheduler().runTaskLater(this, () -> {
+            if (p.isOnline() && games.get(p) == null) games.join(p);
+        }, 5L);
+    }
+
+    /** Ort nach dem Verlassen (config: lobby) oder null = vorheriger Ort. */
+    public Location lobby() {
+        String s = getConfig().getString("lobby", "");
+        if (s == null || s.isBlank()) return null;
+        String[] p = s.split(";");
+        if (p.length < 4) return null;
+        World w = Bukkit.getWorld(p[0]);
+        if (w == null) return null;
+        try {
+            return new Location(w, Double.parseDouble(p[1]), Double.parseDouble(p[2]), Double.parseDouble(p[3]),
+                    p.length > 4 ? Float.parseFloat(p[4]) : 0f, p.length > 5 ? Float.parseFloat(p[5]) : 0f);
+        } catch (NumberFormatException ex) {
+            return null;
+        }
+    }
+
+    public void setLobby(Location l) {
+        getConfig().set("lobby", String.format(Locale.ROOT, "%s;%.2f;%.2f;%.2f;%.1f;%.1f",
+                l.getWorld().getName(), l.getX(), l.getY(), l.getZ(), l.getYaw(), l.getPitch()));
+        saveConfig();
+    }
+
+    /** Optional: BungeeCord/Velocity – nach dem Verlassen auf den Lobby-Server. */
+    public void sendToLobbyServer(Player p) {
+        String server = getConfig().getString("lobby-server", "");
+        if (server == null || server.isBlank()) return;
+        try (ByteArrayOutputStream b = new ByteArrayOutputStream(); DataOutputStream out = new DataOutputStream(b)) {
+            out.writeUTF("Connect");
+            out.writeUTF(server);
+            p.sendPluginMessage(this, "BungeeCord", b.toByteArray());
+        } catch (IOException ignored) {
+        }
+    }
+}

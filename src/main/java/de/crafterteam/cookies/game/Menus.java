@@ -1,0 +1,386 @@
+package de.crafterteam.cookies.game;
+
+import de.crafterteam.cookies.gui.Gui;
+import de.crafterteam.cookies.util.Msg;
+import org.bukkit.Material;
+import org.bukkit.Sound;
+import org.bukkit.entity.Player;
+import org.bukkit.inventory.ItemStack;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.BiConsumer;
+
+/** Alle GUIs: Händler, Hexe, Bankier, Bäcker, Fortschritte, Teamwahl. */
+public final class Menus {
+
+    private Menus() {
+    }
+
+    // ── Bezahlen ─────────────────────────────────────────────────────
+
+    /** Zahlt aus dem Inventar; reicht es nicht, optional den Rest vom Team-Konto (shop.use-team-account). */
+    static boolean pay(Game g, Player p, int price) {
+        int have = Items.cookies(p);
+        TeamState t = g.team(p);
+        boolean account = g.plugin.getConfig().getBoolean("shop.use-team-account", false) && t != null;
+        if (have >= price) {
+            Items.take(p, Items.COOKIE, price);
+            return true;
+        }
+        if (account && have + t.account >= price) {
+            Items.take(p, Items.COOKIE, have);
+            t.account -= price - have;
+            return true;
+        }
+        Msg.send(p, "<bad>Dir fehlen <txt>" + (price - have) + " Kekse<bad>.");
+        p.playSound(p.getLocation(), Sound.ENTITY_VILLAGER_NO, 0.8f, 1f);
+        return false;
+    }
+
+    // ── Händler ──────────────────────────────────────────────────────
+
+    private record Offer(Material icon, int amount, String name, int price, String desc, BiConsumer<Game, Player> give) {}
+
+    private enum Cat {
+        BLOECKE("Blöcke", Material.WHITE_WOOL), WAFFEN("Waffen", Material.IRON_SWORD), RUESTUNG("Rüstung", Material.IRON_CHESTPLATE),
+        WERKZEUG("Werkzeuge", Material.IRON_PICKAXE), FERNKAMPF("Fernkampf", Material.BOW), SPEZIAL("Spezial", Material.FIRE_CHARGE),
+        MASCHINEN("Maschinen", Material.BLAST_FURNACE);
+        final String name;
+        final Material icon;
+
+        Cat(String name, Material icon) {
+            this.name = name;
+            this.icon = icon;
+        }
+    }
+
+    private static List<Offer> offers(Game g, Player p, Cat c) {
+        TeamState t = g.team(p);
+        List<Offer> l = new ArrayList<>();
+        switch (c) {
+            case BLOECKE -> {
+                l.add(new Offer(t.color.wool(), 16, "Teamwolle", 4, "Schnell zum Brücken bauen", (gm, pl) -> Items.give(pl, new ItemStack(t.color.wool(), 16))));
+                l.add(new Offer(Material.CUT_SANDSTONE, 16, "Sandstein", 12, "Stabiler als Wolle", (gm, pl) -> Items.give(pl, new ItemStack(Material.CUT_SANDSTONE, 16))));
+                l.add(new Offer(Material.END_STONE, 12, "Endstein", 24, "Hält Explosionen besser aus", (gm, pl) -> Items.give(pl, new ItemStack(Material.END_STONE, 12))));
+                l.add(new Offer(t.color.glass(), 4, "Panzerglas", 12, "Explosionsfest", (gm, pl) -> Items.give(pl, new ItemStack(t.color.glass(), 4))));
+                l.add(new Offer(Material.OBSIDIAN, 2, "Obsidian", 48, "Fast unzerstörbar", (gm, pl) -> Items.give(pl, new ItemStack(Material.OBSIDIAN, 2))));
+                l.add(new Offer(Material.LADDER, 8, "Leitern", 4, "", (gm, pl) -> Items.give(pl, new ItemStack(Material.LADDER, 8))));
+            }
+            case WAFFEN -> {
+                l.add(sword(Material.STONE_SWORD, "Steinschwert", 12));
+                l.add(sword(Material.IRON_SWORD, "Eisenschwert", 40));
+                l.add(sword(Material.DIAMOND_SWORD, "Diamantschwert", 120));
+                l.add(new Offer(Material.STICK, 1, "Rückstoß-Stock", 32, "Schubst Gegner ins Leere", (gm, pl) -> {
+                    ItemStack it = Items.tagged(Material.STICK, 1, null, "<pri>Rückstoß-Stock");
+                    it.addUnsafeEnchantment(org.bukkit.enchantments.Enchantment.KNOCKBACK, 2);
+                    Items.give(pl, it);
+                }));
+            }
+            case RUESTUNG -> {
+                l.add(armor(1, Material.CHAINMAIL_BOOTS, "Kettenrüstung", 40));
+                l.add(armor(2, Material.IRON_BOOTS, "Eisenrüstung", 100));
+                l.add(armor(3, Material.DIAMOND_BOOTS, "Diamantrüstung", 240));
+            }
+            case WERKZEUG -> {
+                l.add(pick(1, Material.IRON_PICKAXE, "Eisen-Spitzhacke", 24));
+                l.add(pick(2, Material.DIAMOND_PICKAXE, "Diamant-Spitzhacke", 72));
+                l.add(new Offer(Material.SHEARS, 1, "Schere", 16, "Wolle blitzschnell abbauen", (gm, pl) -> Items.give(pl, Items.kit(Material.SHEARS, "<txt>Schere"))));
+                l.add(new Offer(Material.IRON_AXE, 1, "Axt", 20, "", (gm, pl) -> Items.give(pl, Items.kit(Material.IRON_AXE, "<txt>Axt"))));
+            }
+            case FERNKAMPF -> {
+                l.add(new Offer(Material.BOW, 1, "Bogen", 48, "", (gm, pl) -> Items.give(pl, Items.kit(Material.BOW, "<txt>Bogen"))));
+                l.add(new Offer(Material.ARROW, 8, "Pfeile", 8, "", (gm, pl) -> Items.give(pl, new ItemStack(Material.ARROW, 8))));
+            }
+            case SPEZIAL -> {
+                l.add(new Offer(Material.GOLDEN_APPLE, 1, "Goldapfel", 12, "", (gm, pl) -> Items.give(pl, new ItemStack(Material.GOLDEN_APPLE))));
+                l.add(new Offer(Material.ENDER_PEARL, 1, "Enderperle", 64, "", (gm, pl) -> Items.give(pl, new ItemStack(Material.ENDER_PEARL))));
+                l.add(new Offer(Material.FIRE_CHARGE, 1, "Feuerball", 24, "Rechtsklick: werfen", (gm, pl) ->
+                        Items.give(pl, Items.tagged(Material.FIRE_CHARGE, 1, "fireball", "<pri><bold>Feuerball", "<mut>Rechtsklick: werfen"))));
+                l.add(new Offer(Material.TNT, 1, "TNT", 32, "Zündet beim Setzen", (gm, pl) -> Items.give(pl, new ItemStack(Material.TNT))));
+                l.add(new Offer(Material.MILK_BUCKET, 1, "Milch", 8, "Entfernt Effekte", (gm, pl) -> Items.give(pl, new ItemStack(Material.MILK_BUCKET))));
+            }
+            case MASCHINEN -> {
+                for (MachineType m : MachineType.values()) {
+                    l.add(new Offer(m.icon(), 1, m.displayName(), m.price(),
+                            m.amount() + " Keks" + (m.amount() > 1 ? "e" : "") + " alle " + m.interval() + " s · Aufbau " + m.buildSeconds() + " s",
+                            (gm, pl) -> Items.give(pl, machineItem(m))));
+                }
+            }
+        }
+        return l;
+    }
+
+    static ItemStack machineItem(MachineType m) {
+        return Items.tagged(m.icon(), 1, "machine:" + m.name(), "<acc><bold>" + m.displayName(),
+                "<mut>Produziert <txt>" + m.amount() + " <mut>Keks" + (m.amount() > 1 ? "e" : "") + " alle " + m.interval() + " s",
+                "<mut>Rechtsklick auf freien Boden nahe deiner Basis (3×3)",
+                "<dim>Gegner können ausrauben – nicht zerstören");
+    }
+
+    private static Offer sword(Material m, String name, int price) {
+        return new Offer(m, 1, name, price, "Ersetzt dein Schwert", (g, p) -> {
+            for (ItemStack it : p.getInventory().getStorageContents())
+                if (it != null && it.getType().name().endsWith("_SWORD")) p.getInventory().remove(it);
+            Items.give(p, Items.kit(m, "<txt>" + name));
+            TeamState t = g.team(p);
+            if (t != null) g.applyEnchants(p, t);
+        });
+    }
+
+    private static Offer armor(int tier, Material icon, String name, int price) {
+        return new Offer(icon, 1, name, price, "Dauerhaft (bleibt nach dem Tod)", (g, p) -> {
+            int[] a = g.armorTier.computeIfAbsent(p.getUniqueId(), k -> new int[]{0, 0});
+            a[0] = Math.max(a[0], tier);
+            TeamState t = g.team(p);
+            if (t != null) {
+                g.equipArmor(p, t);
+                g.applyEnchants(p, t);
+            }
+        });
+    }
+
+    private static Offer pick(int tier, Material m, String name, int price) {
+        return new Offer(m, 1, name, price, "Dauerhaft · schneller Gold abbauen", (g, p) -> {
+            int[] a = g.armorTier.computeIfAbsent(p.getUniqueId(), k -> new int[]{0, 0});
+            a[1] = Math.max(a[1], tier);
+            for (ItemStack it : p.getInventory().getStorageContents())
+                if (it != null && it.getType().name().endsWith("_PICKAXE")) p.getInventory().remove(it);
+            Items.give(p, Items.kit(m, "<txt>" + name));
+        });
+    }
+
+    public static void shop(Game g, Player viewer, int catIndex) {
+        Cat[] cats = Cat.values();
+        Cat cat = cats[Math.max(0, Math.min(cats.length - 1, catIndex))];
+        Gui gui = new Gui(6, "<dim>» <acc>Händler <dim>· <txt>" + cat.name).frame();
+        for (int i = 0; i < cats.length; i++) {
+            int idx = i;
+            ItemStack it = Gui.item(cats[i].icon, (cats[i] == cat ? "<acc><bold>" : "<mut>") + cats[i].name);
+            gui.set(1 + i, cats[i] == cat ? Gui.glow(it) : it, p -> shop(g, p, idx));
+        }
+        int[] slots = {19, 20, 21, 22, 23, 24, 25, 28, 29, 30, 31, 32, 33, 34};
+        List<Offer> offers = offers(g, viewer, cat);
+        int have = Items.cookies(viewer);
+        for (int i = 0; i < offers.size() && i < slots.length; i++) {
+            Offer o = offers.get(i);
+            List<String> lore = new ArrayList<>();
+            if (!o.desc().isEmpty()) lore.add("<mut>" + o.desc());
+            lore.add("<mut>Preis: <acc>" + o.price() + " 🍪");
+            lore.add(have >= o.price() ? "<ok>» Klick: kaufen" : "<bad>Zu wenig Kekse");
+            gui.set(slots[i], Gui.item(new ItemStack(o.icon(), Math.max(1, Math.min(64, o.amount()))), "<txt><bold>" + o.name(), lore.toArray(String[]::new)), p -> {
+                if (g.state != Game.State.RUNNING || g.team(p) == null) return;
+                if (!pay(g, p, o.price())) return;
+                o.give().accept(g, p);
+                p.playSound(p.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.7f, 1.4f);
+                shop(g, p, catIndex);
+            });
+        }
+        int blocks = Items.count(viewer, Items.COOKIE_BLOCK);
+        gui.set(48, Gui.item(Items.COOKIE_BLOCK, "<choc><bold>Keksblöcke verkaufen", "<mut>Je Block <acc>2 🍪", "<mut>Du hast: <txt>" + blocks,
+                "", blocks > 0 ? "<ok>» Klick: alle verkaufen" : "<dim>Keine Keksblöcke"), blocks > 0 ? p -> {
+            int n = Items.take(p, Items.COOKIE_BLOCK, Integer.MAX_VALUE);
+            Items.giveCookies(p, n * 2);
+            g.earned(p, n * 2);
+            shop(g, p, catIndex);
+        } : null);
+        gui.set(50, Gui.item(Material.COOKIE, "<acc><bold>" + have + " Kekse", "<mut>im Inventar"), null);
+        gui.open(viewer);
+    }
+
+    // ── Hexe (Team-Upgrades) ─────────────────────────────────────────
+
+    public static void witch(Game g, Player viewer) {
+        TeamState t = g.team(viewer);
+        if (t == null) return;
+        Gui gui = new Gui(5, "<dim>» <info>Hexe <dim>· <txt>Team-Upgrades").frame();
+        int[] rowStart = {10, 19, 28};
+        int[] col = {0, 0, 0};
+        for (Upgrade u : Upgrade.values()) {
+            int row = u.category().ordinal();
+            int slot = rowStart[row] + 1 + col[row]++;
+            int lvl = t.level(u);
+            int cost = u.cost(lvl);
+            List<String> lore = new ArrayList<>();
+            lore.add("<mut>" + u.desc());
+            lore.add("<mut>Stufe: " + Msg.bar(lvl / (double) u.maxLevel(), u.maxLevel() * 3, "acc") + " <txt>" + lvl + "<dim>/" + u.maxLevel());
+            lore.add("");
+            lore.add(cost < 0 ? "<ok>✔ Voll ausgebaut" : "<mut>Kosten: <acc>" + cost + " 🍪 <dim>(Inventar)");
+            ItemStack it = Gui.item(u.icon(), u.category().color() + "<bold>" + u.displayName(), lore.toArray(String[]::new));
+            gui.set(slot, lvl > 0 ? Gui.glow(it) : it, cost < 0 ? null : p -> {
+                if (g.state != Game.State.RUNNING || g.team(p) != t) return;
+                int c = u.cost(t.level(u));
+                if (c < 0 || !pay(g, p, c)) return;
+                t.upgrades.put(u, t.level(u) + 1);
+                for (Player m : g.members(t)) {
+                    g.applyEnchants(m, t);
+                    g.applyEffects(m, t);
+                }
+                g.teamMessage(t, "<info>" + Msg.esc(p.getName()) + " <mut>kauft <txt>" + u.displayName() + " " + t.level(u) + "<mut>.");
+                p.playSound(p.getLocation(), Sound.BLOCK_BREWING_STAND_BREW, 0.8f, 1.3f);
+                witch(g, p);
+            });
+        }
+        for (Upgrade.Category c : Upgrade.Category.values()) {
+            gui.set(rowStart[c.ordinal()], Gui.item(Material.PAPER, c.color() + "<bold>" + c.displayName()), null);
+        }
+        gui.open(viewer);
+    }
+
+    // ── Bankier ──────────────────────────────────────────────────────
+
+    public static void bank(Game g, Player viewer) {
+        TeamState t = g.team(viewer);
+        if (t == null) return;
+        Gui gui = new Gui(4, "<dim>» <ok>Bankier <dim>· <txt>Team-Konto").frame();
+        gui.set(4, Gui.item(Material.GOLD_INGOT, "<ok><bold>Team-Konto: " + t.account + " 🍪",
+                "<mut>Sicher vor Gegnern – alle im Team", "<mut>können ein- und auszahlen.", "", "<mut>Im Inventar: <acc>" + Items.cookies(viewer)), null);
+        int[] amounts = {10, 64, Integer.MAX_VALUE};
+        String[] labels = {"10", "64", "Alle"};
+        for (int i = 0; i < 3; i++) {
+            int a = amounts[i];
+            gui.set(10 + i, Gui.item(Material.LIME_DYE, "<ok><bold>Einzahlen: " + labels[i]), p -> {
+                int n = Items.take(p, Items.COOKIE, Math.min(a, Items.cookies(p)));
+                if (n <= 0) return;
+                t.account += n;
+                g.achieve(p, Achievement.SAVER, n);
+                p.playSound(p.getLocation(), Sound.BLOCK_CHAIN_PLACE, 0.8f, 1.4f);
+                g.updateBar(t);
+                bank(g, p);
+            });
+            gui.set(14 + i, Gui.item(Material.ORANGE_DYE, "<acc><bold>Abheben: " + labels[i]), p -> {
+                int n = Math.min(a, t.account);
+                if (n <= 0) return;
+                t.account -= n;
+                Items.giveCookies(p, n);
+                p.playSound(p.getLocation(), Sound.BLOCK_CHAIN_BREAK, 0.8f, 1.4f);
+                g.updateBar(t);
+                bank(g, p);
+            });
+        }
+        gui.set(31, Gui.item(Material.BARRIER, "<bad>Schließen"), org.bukkit.entity.HumanEntity::closeInventory);
+        gui.open(viewer);
+    }
+
+    // ── Bäcker ───────────────────────────────────────────────────────
+
+    public static void baker(Game g, Player viewer) {
+        TeamState t = g.team(viewer);
+        if (t == null) return;
+        int cost = g.costPerBlock(t);
+        int open = g.openSlots(t);
+        Gui gui = new Gui(4, "<dim>» <pri>Meister Bäcker <dim>· <txt>Cube füllen").frame();
+        gui.set(4, Gui.item(Items.COOKIE_BLOCK, t.color.tag() + "<bold>Euer Cube: " + t.percent() + "%",
+                Msg.bar(t.progress(), 20, "acc"), "<mut>Gefüllt: <txt>" + t.filled + "<dim>/" + t.cubeSize(),
+                "<mut>Krümel setzt noch: <pri>" + t.queue + " Blöcke", "<mut>Preis: <acc>" + cost + " 🍪 <mut>pro Block"), null);
+        int[] blocks = {1, 10, Integer.MAX_VALUE};
+        String[] labels = {"1 Block", "10 Blöcke", "So viele wie möglich"};
+        for (int i = 0; i < 3; i++) {
+            int want = blocks[i];
+            gui.set(11 + i * 2, Gui.item(i == 2 ? Material.CAKE : Material.COOKIE, "<pri><bold>" + labels[i],
+                    "<mut>aus dem Inventar", want == Integer.MAX_VALUE ? "" : "<mut>Kosten: <acc>" + want * cost + " 🍪"), p -> {
+                int n = Math.min(Math.min(want, open), Items.cookies(p) / cost);
+                if (n <= 0) {
+                    Msg.send(p, open <= 0 ? "<mut>Der Cube ist schon voll bezahlt." : "<bad>Du brauchst mindestens " + cost + " Kekse.");
+                    return;
+                }
+                Items.take(p, Items.COOKIE, n * cost);
+                addToCube(g, t, p, n, n * cost);
+                baker(g, p);
+            });
+        }
+        int fromAccount = Math.min(open, t.account / cost);
+        gui.set(22, Gui.item(Material.GOLD_INGOT, "<ok><bold>Vom Team-Konto bezahlen", "<mut>Konto: <ok>" + t.account + " 🍪",
+                "<mut>Reicht für <txt>" + fromAccount + " <mut>Blöcke"), fromAccount <= 0 ? null : p -> {
+            int n = Math.min(g.openSlots(t), t.account / cost);
+            if (n <= 0) return;
+            t.account -= n * cost;
+            addToCube(g, t, p, n, n * cost);
+            baker(g, p);
+        });
+        gui.set(31, Gui.item(Material.BARRIER, "<bad>Schließen"), org.bukkit.entity.HumanEntity::closeInventory);
+        gui.open(viewer);
+    }
+
+    private static void addToCube(Game g, TeamState t, Player p, int blocks, int cookies) {
+        t.queue += blocks;
+        g.achieve(p, Achievement.APPRENTICE, cookies);
+        g.achieve(p, Achievement.MASTER_BAKER, cookies);
+        int[] rs = g.roundStats.get(p.getUniqueId());
+        if (rs != null) rs[3] += blocks;
+        g.plugin.stats().add(p.getUniqueId(), p.getName(), "blocks", blocks);
+        g.teamMessage(t, "<pri>" + Msg.esc(p.getName()) + " <mut>gibt dem Bäcker <acc>" + cookies + " 🍪 <dim>(+" + blocks + " Blöcke)");
+        p.playSound(p.getLocation(), Sound.BLOCK_AMETHYST_BLOCK_CHIME, 1f, 1.2f);
+        g.updateCubeLabel(t);
+        g.updateBar(t);
+    }
+
+    // ── Netherstern: Fortschritte & Übersicht ────────────────────────
+
+    public static void info(Game g, Player viewer) {
+        Gui gui = new Gui(5, "<logo> <dim>» <acc>Fortschritte").frame();
+        int[] slots = {10, 11, 12, 13, 14, 15, 16, 19, 20, 21, 22, 23, 24, 25};
+        int i = 0;
+        for (Achievement a : Achievement.values()) {
+            int have = g.progressOf(viewer, a);
+            boolean done = have >= a.goal();
+            ItemStack it = Gui.item(a.icon(), (done ? "<ok><bold>✔ " : "<acc><bold>") + a.displayName(), "<mut>" + a.desc(),
+                    Msg.bar(have / (double) a.goal(), 12, done ? "ok" : "acc") + " <txt>" + have + "<dim>/" + a.goal(), "<mut>Belohnung: <acc>" + a.reward() + " 🍪");
+            gui.set(slots[i++], done ? Gui.glow(it) : it, null);
+        }
+        int col = 28;
+        for (TeamState t : g.teams.values()) {
+            if (col > 34) break;
+            gui.set(col++, Gui.item(t.color.wool(), t.color.colored() + " <txt>" + t.percent() + "%",
+                    Msg.bar(t.progress(), 16, "acc"), "<mut>Spieler: <txt>" + t.members.size(), "<mut>Maschinen: <txt>" + t.machines.size()), null);
+        }
+        gui.open(viewer);
+    }
+
+    // ── Lobby ────────────────────────────────────────────────────────
+
+    public static void teams(Game g, Player viewer) {
+        int rows = g.teams.size() > 7 ? 4 : 3;
+        Gui gui = new Gui(rows, "<dim>» <pri>Team wählen").frame();
+        int slot = 10;
+        for (TeamState t : g.teams.values()) {
+            if (slot % 9 == 8) slot += 2;
+            List<String> names = new ArrayList<>();
+            g.chosen.forEach((id, c) -> {
+                if (c == t.color) {
+                    Player p = org.bukkit.Bukkit.getPlayer(id);
+                    if (p != null) names.add("<txt>" + Msg.esc(p.getName()));
+                }
+            });
+            names.add(0, "<mut>" + names.size() + "/" + g.variant.teamSize() + " Spieler");
+            gui.set(slot++, Gui.item(t.color.wool(), t.color.colored(), names.toArray(String[]::new)), p -> {
+                g.chooseTeam(p, t.color);
+                p.closeInventory();
+            });
+        }
+        gui.open(viewer);
+    }
+
+    public static void howTo(Player p) {
+        String[] l = {
+                "<dim>━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
+                "  <logo> <dim>| <mut>So geht's",
+                "  <acc>1. <mut>Goldblöcke in der Mitte abbauen → <acc>Kekse",
+                "  <acc>2. <mut>Kekse dem <pri>Meister Bäcker <mut>geben → Krümel füllt euren <pri>Cube",
+                "  <acc>3. <mut>Wer den Cube zuerst <acc>komplett <mut>füllt, gewinnt",
+                "  <ok>Bankier<mut>: Kekse sicher aufs Team-Konto (beim Tod verlierst du alle im Inventar!)",
+                "  <acc>Händler<mut>: Waffen, Blöcke & <acc>Maschinen <mut>(produzieren Kekse – Gegner können klauen)",
+                "  <info>Hexe<mut>: Team-Upgrades · <bad>Feinde können euren Cube abbauen!",
+                "<dim>━━━━━━━━━━━━━━━━━━━━━━━━━━━━"};
+        for (String s : l) p.sendMessage(Msg.mm(s));
+    }
+
+    static void open(Game g, Player p, Role r) {
+        switch (r) {
+            case HAENDLER -> shop(g, p, 0);
+            case HEXE -> witch(g, p);
+            case BANKIER -> bank(g, p);
+            case BAECKER -> baker(g, p);
+        }
+    }
+}

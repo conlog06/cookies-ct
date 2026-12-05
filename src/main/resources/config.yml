@@ -1,0 +1,53 @@
+# ╔══════════════════════════════════════════════════════════════╗
+# ║  Cookies – Kekse sammeln, Cube füllen                         ║
+# ╚══════════════════════════════════════════════════════════════╝
+
+# Spieler beim Betreten des Servers automatisch in die Runde (eigener Spielmodus-Server)
+auto-join: true
+# Optional BungeeCord/Velocity: nach /cookies leave auf diesen Server ("" = aus)
+lobby-server: ''
+# Ort nach dem Verlassen (per /cookies setlobby), leer = vorheriger Ort
+lobby: ''
+
+# Map-Varianten (werden zufällig rotiert). Themen: baeckerei, candy, winter
+maps:
+  - {name: 'Bäckerei 4x2', theme: baeckerei, teams: 4, team-size: 2}
+  - {name: 'Zuckerland 4x2', theme: candy, teams: 4, team-size: 2}
+  - {name: 'Lebkuchendorf 2x4', theme: winter, teams: 2, team-size: 4}
+  - {name: 'Keks-Chaos 8x1', theme: baeckerei, teams: 8, team-size: 1}
+
+players:
+  min: 2
+countdown:
+  normal: 60
+  full: 10
+time-limit-minutes: 30
+end-seconds: 12
+respawn-seconds: 5
+kill-reward: 3
+
+gold:
+  cookies: 2              # Kekse pro Goldblock (+ Upgrade "Goldgräber")
+  respawn-seconds: 20
+
+cube:
+  cost-per-block: 4       # Kekse pro Cube-Block (Upgrade "Teigrabatt" senkt das)
+
+machines:
+  radius: 24              # so weit um die eigene Inselmitte dürfen Maschinen stehen
+  max-per-team: 10
+  storage: 96             # max. Kekse im Speicher einer Maschine
+
+shop:
+  use-team-account: false # reicht das Inventar nicht, Rest vom Team-Konto zahlen
+
+fireball:
+  power: 2
+
+scoreboard:
+  footer: '<pri>play.crafterteam.de'
+
+# Kurzbefehle ohne /cookies (erst nach Neustart aktiv)
+shortcuts:
+  enabled: true
+  commands: [join, leave, zuschauen, start]

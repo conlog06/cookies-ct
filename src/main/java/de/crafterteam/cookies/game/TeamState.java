@@ -1,0 +1,56 @@
+package de.crafterteam.cookies.game;
+
+import de.crafterteam.cookies.map.MapGenerator;
+import net.kyori.adventure.bossbar.BossBar;
+import org.bukkit.entity.TextDisplay;
+import org.bukkit.entity.Villager;
+
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
+/** Zustand eines Teams in der Runde. */
+public final class TeamState {
+
+    final TeamColor color;
+    final MapGenerator.Base base;
+    final Set<UUID> members = new LinkedHashSet<>();
+    final Map<Upgrade, Integer> upgrades = new EnumMap<>(Upgrade.class);
+    final List<Machine> machines = new ArrayList<>();
+    int account;          // Team-Konto (Bankier)
+    int queue;            // bezahlte Cube-Blöcke, die der Lehrling noch setzen muss
+    int filled;           // aktuell gefüllte Cube-Zellen
+    int builderTicks;
+    boolean halfAnnounced;
+    long lastAttackWarn;
+    BossBar bar;
+    Villager helper;
+    TextDisplay cubeLabel;
+
+    TeamState(TeamColor color, MapGenerator.Base base) {
+        this.color = color;
+        this.base = base;
+    }
+
+    public TeamColor color() { return color; }
+
+    public int level(Upgrade u) {
+        return upgrades.getOrDefault(u, 0);
+    }
+
+    public int cubeSize() {
+        return base.cubeCells.size();
+    }
+
+    public double progress() {
+        return cubeSize() == 0 ? 0 : filled / (double) cubeSize();
+    }
+
+    public int percent() {
+        return (int) Math.floor(progress() * 100);
+    }
+}
