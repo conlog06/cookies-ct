@@ -26,6 +26,13 @@ Pro Runde eine frisch generierte **Landschaft** (kein Himmel, kein Void):
 - Landschaften: **Sommerwiese**, **Kirschblütental**, **Lebkuchendorf** (Schnee) · Varianten in `maps`
 - Die Map wird asynchron generiert – kein Lag für laufende Runden.
 
+## Neu in 1.2.0 – LobbySystem-Integration
+Läuft auf dem Cookies-Server zusätzlich das **LobbySystem** (Modus `game`, gleiche MySQL-Datenbank), meldet Cookies automatisch:
+- **Status** (Wartet / Läuft) → Navigator, Lobby-Auswahl & Cookies-NPC in der Lobby
+- **Stats** (Siege, Kills, Tode, Runden) → Lobby-Profil, Bestenlisten (`/setleaderboard cookies_wins`), Wochen-Challenges
+- **Level** im Lobby-Profil, **Lobby-XP** (`xp-factor`) und **Coins** pro Runde/Sieg/Kill
+Einstellbar unter `lobbysystem:` in der `config.yml`. Ohne LobbySystem ändert sich nichts.
+
 ## Neu in 1.1.0
 1. **Landschafts-Maps** statt Himmelsinseln (s. oben).
 2. **Zuschauermodus**: unsichtbar fliegen, Teleporter zu Spielern, Basen/Cubes ansehen, Flug-Tempo, „Nächste Runde“, eigener Zuschauer-Chat.

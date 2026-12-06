@@ -4,7 +4,7 @@ main: de.crafterteam.cookies.CookiesPlugin
 api-version: '26.3'
 author: Constantin
 description: Cookies – Team-Spielmodus. Kekse sammeln, Cube füllen, Maschinen bauen.
-softdepend: [LuckPerms]
+softdepend: [LuckPerms, LobbySystem]
 permissions:
   cookies.start:
     description: Runde sofort starten

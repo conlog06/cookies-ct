@@ -24,6 +24,7 @@ public final class CookiesPlugin extends JavaPlugin implements Listener {
     private GameManager games;
     private Stats stats;
     private de.crafterteam.cookies.stats.Levels levels;
+    private final de.crafterteam.cookies.net.LobbyBridge lobbyBridge = new de.crafterteam.cookies.net.LobbyBridge(this);
 
     @Override
     public void onEnable() {
@@ -58,6 +59,8 @@ public final class CookiesPlugin extends JavaPlugin implements Listener {
         });
         // Erste Runde vorbereiten, damit der erste Spieler nicht warten muss
         Bukkit.getScheduler().runTaskLater(this, () -> games.lobby(), 40L);
+        // LobbySystem (Modus "game") anbinden, sobald alle Plugins geladen sind
+        Bukkit.getScheduler().runTask(this, lobbyBridge::init);
         getLogger().info("Cookies aktiv – " + games.variants().size() + " Map-Varianten.");
     }
 
@@ -70,6 +73,7 @@ public final class CookiesPlugin extends JavaPlugin implements Listener {
     public GameManager games() { return games; }
     public Stats stats() { return stats; }
     public de.crafterteam.cookies.stats.Levels levels() { return levels; }
+    public de.crafterteam.cookies.net.LobbyBridge lobbyBridge() { return lobbyBridge; }
 
     @EventHandler
     public void onJoin(PlayerJoinEvent e) {

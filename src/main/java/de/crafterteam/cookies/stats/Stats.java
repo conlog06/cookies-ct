@@ -55,6 +55,7 @@ public final class Stats {
         fixed.values().merge(key, amount, Integer::sum);
         entries.put(id, fixed);
         dirty = true;
+        plugin.lobbyBridge().stat(id, name, key, amount);
     }
 
     public Entry get(UUID id) {

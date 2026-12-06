@@ -6,6 +6,18 @@
 auto-join: true
 # Optional BungeeCord/Velocity: nach /cookies leave auf diesen Server ("" = aus)
 lobby-server: ''
+
+# LobbySystem-Netzwerk (LobbySystem im Modus "game" auf diesem Server):
+# Status für Navigator & NPC, Stats/Level fürs Lobby-Profil & Bestenlisten (/setleaderboard cookies_wins), Coins
+lobbysystem:
+  enabled: true
+  game-id: cookies
+  # Lobby-XP = Cookies-XP × Faktor
+  xp-factor: 0.5
+  coins:
+    game: 10   # pro gespielter Runde
+    win: 50    # pro Sieg
+    kill: 2    # pro Kill
 # Ort nach dem Verlassen (per /cookies setlobby), leer = vorheriger Ort
 lobby: ''
 
