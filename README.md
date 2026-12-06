@@ -18,12 +18,27 @@ Füllt den **Cube** neben eurer Basis (5×5×5) als Erste komplett mit Keksblöc
 Nach 30 Minuten gewinnt der vollste Cube.
 
 ## Map
-Automatisch generiert (pro Runde eine frische Welt):
-- große **Keks-Insel** in der Mitte mit Gold-Plateau, Laternen und Schokostückchen
-- kleine **Gold-Inseln** auf halbem Weg
-- **Team-Inseln** im Kreis: Bäckerei-Fassade mit Markise in Teamfarbe und rauchendem Schornstein, 4 NPC-Podeste, Cube mit Glasrahmen, Platz für Maschinen
-- Wartelobby hoch über der Mitte
-- Themen: **Bäckerei**, **Zuckerland**, **Lebkuchendorf** · Varianten in `config.yml` (`maps`): 2–8 Teams à 1–8 Spieler
+Pro Runde eine frisch generierte **Landschaft** (kein Himmel, kein Void):
+- sanfte Hügel, Hügelkette als Rand, Teiche, Bäume, Blumen – **Weltgrenze** außen
+- **Wege** von jeder Basis zur Mitte, **Gold-Lichtungen** auf halbem Weg, **Golderz** in den Randhügeln
+- große **Keks-Plaza** in der Mitte mit Gold-Plateau
+- **Team-Basen**: Bäckerei-Fassade mit Markise & Schornstein, 4 NPCs, Cube mit Glasrahmen, Platz für Maschinen
+- Landschaften: **Sommerwiese**, **Kirschblütental**, **Lebkuchendorf** (Schnee) · Varianten in `maps`
+- Die Map wird asynchron generiert – kein Lag für laufende Runden.
+
+## Neu in 1.1.0
+1. **Landschafts-Maps** statt Himmelsinseln (s. oben).
+2. **Zuschauermodus**: unsichtbar fliegen, Teleporter zu Spielern, Basen/Cubes ansehen, Flug-Tempo, „Nächste Runde“, eigener Zuschauer-Chat.
+3. **Start-Kits** in der Lobby: Baumeister, Krieger, Goldgräber, Händler, Läufer.
+4. **Zufalls-Events** alle 4 Min.: Goldrausch, Keks-Meteor, Zuckerrausch, Doppelschicht, Offene Backstube.
+5. **Krümelmonster**: Boss in der Mitte ab Minute 8 – Beute 64 Kekse + Stärke fürs Team.
+6. **Basis-Fallen** (Alarm, Teigfalle, Puderzucker-Wolke, Keks-Katapult) & **Zuckerguss-Schild** (Cube 60 s unzerstörbar) bei der Hexe.
+7. **Maschinen-Ausbau**: Rechtsklick auf eigene Maschine → Stufe 2/3 (+50 % je Stufe).
+8. **Team-Chat**: im Spiel nur fürs Team, `@` oder `!` vorne = an alle.
+9. **Rejoin**: 90 s nach Verbindungsabbruch zurück ins Team, mit Inventar (Kekse fallen trotzdem).
+10. **Kopfgeld & Comeback**: Führendes Team leuchtet, Kills an ihm geben Extra-Kekse; weit zurückliegende Teams bekommen Kekse aufs Konto.
+11. **Level-System** (XP aus Runden, Siegen, Kills, Cube-Blöcken; Level im Tab & Chat) + **Statistik-GUI**.
+12. **Team-Kompass & Ping**: zeigt auf den nächsten Gegner, Rechtsklick markiert den Blickpunkt fürs Team.
 
 ## Befehle
 | Befehl | |
