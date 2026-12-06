@@ -112,6 +112,26 @@ public final class GameManager {
         plugin.sendToLobbyServer(p);
     }
 
+    /** Rejoin nach Verbindungsabbruch. */
+    public boolean tryRejoin(Player p) {
+        for (Game g : games) {
+            if (g.canRejoin(p)) {
+                g.rejoin(p);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Zuschauer → in die Wartelobby der nächsten Runde. */
+    public void joinNext(Player p) {
+        Game cur = get(p);
+        Game next = lobby();
+        if (cur == next) return;
+        if (cur != null) cur.leave(p, !next.ready);
+        next.join(p);
+    }
+
     /** Runde vorbei: alle in die nächste Runde, alte Welt löschen. */
     void finished(Game g) {
         List<Player> players = g.players();
@@ -119,7 +139,7 @@ public final class GameManager {
         Game next = null;
         if (auto && !players.isEmpty() && plugin.isEnabled()) next = lobby();
         for (Player p : players) {
-            g.leave(p, next == null);
+            g.leave(p, next == null || !next.ready);
             if (next != null) next.join(p);
         }
         games.remove(g);

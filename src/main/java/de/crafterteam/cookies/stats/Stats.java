@@ -15,7 +15,7 @@ import java.util.UUID;
 /** Einfache Statistiken in stats.yml (wins, losses, games, kills, deaths, cookies, blocks, gold). */
 public final class Stats {
 
-    public static final List<String> KEYS = List.of("wins", "losses", "games", "kills", "deaths", "cookies", "blocks", "gold");
+    public static final List<String> KEYS = List.of("wins", "losses", "games", "kills", "deaths", "cookies", "blocks", "gold", "xp");
 
     public record Entry(UUID id, String name, Map<String, Integer> values) {
         public int get(String k) {

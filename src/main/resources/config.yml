@@ -9,10 +9,10 @@ lobby-server: ''
 # Ort nach dem Verlassen (per /cookies setlobby), leer = vorheriger Ort
 lobby: ''
 
-# Map-Varianten (werden zufällig rotiert). Themen: baeckerei, candy, winter
+# Map-Varianten (zufällig rotiert). Landschaften: baeckerei (Sommerwiese), candy (Kirschblütental), winter (Lebkuchendorf)
 maps:
-  - {name: 'Bäckerei 4x2', theme: baeckerei, teams: 4, team-size: 2}
-  - {name: 'Zuckerland 4x2', theme: candy, teams: 4, team-size: 2}
+  - {name: 'Sommerwiese 4x2', theme: baeckerei, teams: 4, team-size: 2}
+  - {name: 'Kirschblütental 4x2', theme: candy, teams: 4, team-size: 2}
   - {name: 'Lebkuchendorf 2x4', theme: winter, teams: 2, team-size: 4}
   - {name: 'Keks-Chaos 8x1', theme: baeckerei, teams: 8, team-size: 1}
 
@@ -51,3 +51,39 @@ scoreboard:
 shortcuts:
   enabled: true
   commands: [join, leave, zuschauen, start]
+
+# Rejoin: so lange bleibt der Platz nach einem Verbindungsabbruch frei (0 = aus)
+rejoin-seconds: 90
+
+# Zufalls-Events (Goldrausch, Keks-Meteor, Zuckerrausch, Doppelschicht, Offene Backstube)
+events:
+  enabled: true
+  first-seconds: 180
+  interval-seconds: 240
+  meteor-cookies: 40
+
+# Krümelmonster-Boss in der Mitte
+boss:
+  enabled: true
+  minute: 8
+  health: 300
+  reward: 64              # Kekse aufs Team-Konto des Teams mit dem meisten Schaden
+
+# Basis-Fallen (Hexe) & Zuckerguss-Schild
+traps:
+  radius: 12
+shield:
+  cost: 48
+  seconds: 60
+  cooldown-seconds: 300
+
+# Kopfgeld aufs führende Team & Comeback-Hilfe
+bounty:
+  enabled: true
+  min-percent: 40         # ab so viel % Cube
+  lead: 15                # und so viel Vorsprung aufs zweite Team
+  reward: 5               # Extra-Kekse pro Kill an diesem Team
+comeback:
+  enabled: true
+  behind: 40              # liegt ein Team so viele %-Punkte zurück …
+  cookies: 3              # … bekommt es alle 10 s so viele Kekse aufs Konto

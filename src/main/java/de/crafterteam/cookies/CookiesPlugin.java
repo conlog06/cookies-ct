@@ -23,6 +23,7 @@ public final class CookiesPlugin extends JavaPlugin implements Listener {
 
     private GameManager games;
     private Stats stats;
+    private de.crafterteam.cookies.stats.Levels levels;
 
     @Override
     public void onEnable() {
@@ -32,6 +33,7 @@ public final class CookiesPlugin extends JavaPlugin implements Listener {
         de.crafterteam.cookies.game.ItemsAccess.init(this);
         stats = new Stats(this);
         stats.load();
+        levels = new de.crafterteam.cookies.stats.Levels(this);
         games = new GameManager(this);
         games.cleanupLeftovers();
         getServer().getPluginManager().registerEvents(new GameListener(this), this);
@@ -67,13 +69,21 @@ public final class CookiesPlugin extends JavaPlugin implements Listener {
 
     public GameManager games() { return games; }
     public Stats stats() { return stats; }
+    public de.crafterteam.cookies.stats.Levels levels() { return levels; }
 
     @EventHandler
     public void onJoin(PlayerJoinEvent e) {
-        if (!getConfig().getBoolean("auto-join", true)) return;
         Player p = e.getPlayer();
+        if (!getConfig().getBoolean("auto-join", true)) {
+            Bukkit.getScheduler().runTaskLater(this, () -> {
+                if (p.isOnline() && games.get(p) == null) games.tryRejoin(p);
+            }, 5L);
+            return;
+        }
         Bukkit.getScheduler().runTaskLater(this, () -> {
-            if (p.isOnline() && games.get(p) == null) games.join(p);
+            if (!p.isOnline() || games.get(p) != null) return;
+            if (games.tryRejoin(p)) return;   // zurück in die alte Runde
+            games.join(p);
         }, 5L);
     }
 

@@ -30,6 +30,12 @@ public final class TeamState {
     BossBar bar;
     Villager helper;
     TextDisplay cubeLabel;
+    final List<Trap> traps = new ArrayList<>();   // max. 3, die erste löst aus
+    long trapReadyAt;                             // Cooldown zwischen zwei Fallen
+    long shieldUntil;                             // Zuguss-Schild: Cube unverwundbar bis
+    long shieldReadyAt;                           // Schild-Cooldown
+    boolean bounty;                               // Kopfgeld (führendes Team)
+    int comebackTicks;
 
     TeamState(TeamColor color, MapGenerator.Base base) {
         this.color = color;

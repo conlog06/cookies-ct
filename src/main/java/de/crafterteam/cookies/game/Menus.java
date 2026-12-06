@@ -193,7 +193,7 @@ public final class Menus {
     public static void witch(Game g, Player viewer) {
         TeamState t = g.team(viewer);
         if (t == null) return;
-        Gui gui = new Gui(5, "<dim>» <info>Hexe <dim>· <txt>Team-Upgrades").frame();
+        Gui gui = new Gui(6, "<dim>» <info>Hexe <dim>· <txt>Team-Upgrades").frame();
         int[] rowStart = {10, 19, 28};
         int[] col = {0, 0, 0};
         for (Upgrade u : Upgrade.values()) {
@@ -224,6 +224,39 @@ public final class Menus {
         for (Upgrade.Category c : Upgrade.Category.values()) {
             gui.set(rowStart[c.ordinal()], Gui.item(Material.PAPER, c.color() + "<bold>" + c.displayName()), null);
         }
+        // Verteidigung: Fallen (Warteschlange, max. 3) + Zuckerguss-Schild
+        gui.set(37, Gui.item(Material.PAPER, "<bad><bold>Verteidigung"), null);
+        int slot = 38;
+        for (Trap tr : Trap.values()) {
+            gui.set(slot++, Gui.item(tr.icon(), "<bad><bold>" + tr.displayName(), "<mut>" + tr.desc(),
+                    "<mut>Löst aus, wenn ein Gegner in eure Basis kommt", "", "<mut>Kosten: <acc>" + tr.price() + " 🍪",
+                    "<mut>Aktiv: <txt>" + t.traps.size() + "<dim>/3"), p -> {
+                if (g.state != Game.State.RUNNING || g.team(p) != t) return;
+                if (t.traps.size() >= 3) {
+                    Msg.send(p, "<bad>Es sind schon 3 Fallen aktiv.");
+                    return;
+                }
+                if (!pay(g, p, tr.price())) return;
+                t.traps.add(tr);
+                g.teamMessage(t, "<bad>" + Msg.esc(p.getName()) + " <mut>stellt die Falle <txt>" + tr.displayName() + " <mut>auf.");
+                witch(g, p);
+            });
+        }
+        long now = System.currentTimeMillis();
+        int shieldCost = g.plugin.getConfig().getInt("shield.cost", 48);
+        boolean ready = now >= t.shieldReadyAt;
+        gui.set(43, Gui.item(Material.WHITE_STAINED_GLASS, "<info><bold>Zuckerguss-Schild",
+                "<mut>Euer Cube ist " + g.plugin.getConfig().getInt("shield.seconds", 60) + " s unzerstörbar",
+                "<mut>Abklingzeit: " + g.plugin.getConfig().getInt("shield.cooldown-seconds", 300) / 60 + " Min.", "",
+                ready ? "<mut>Kosten: <acc>" + shieldCost + " 🍪" : "<bad>Wieder bereit in " + (t.shieldReadyAt - now) / 1000 + " s"), ready ? p -> {
+            if (g.state != Game.State.RUNNING || g.team(p) != t || System.currentTimeMillis() < t.shieldReadyAt) return;
+            if (!pay(g, p, shieldCost)) return;
+            long n = System.currentTimeMillis();
+            t.shieldUntil = n + g.plugin.getConfig().getInt("shield.seconds", 60) * 1000L;
+            t.shieldReadyAt = n + g.plugin.getConfig().getInt("shield.cooldown-seconds", 300) * 1000L;
+            g.teamMessage(t, "<info><bold>Zuckerguss-Schild aktiv!</bold> <mut>Euer Cube ist geschützt.");
+            p.closeInventory();
+        } : null);
         gui.open(viewer);
     }
 
@@ -382,5 +415,115 @@ public final class Menus {
             case BANKIER -> bank(g, p);
             case BAECKER -> baker(g, p);
         }
+    }
+
+    // ── Start-Kits ───────────────────────────────────────────────────
+
+    public static void kits(Game g, Player viewer) {
+        Gui gui = new Gui(3, "<dim>» <acc>Start-Kit wählen").frame();
+        int slot = 11;
+        StartKit cur = g.kits.get(viewer.getUniqueId());
+        for (StartKit k : StartKit.values()) {
+            ItemStack it = Gui.item(k.icon(), (k == cur ? "<ok><bold>✔ " : "<acc><bold>") + k.displayName(), "<mut>" + k.desc(), "",
+                    k == cur ? "<ok>Ausgewählt" : "<acc>» Wählen");
+            gui.set(slot++, k == cur ? Gui.glow(it) : it, p -> {
+                g.chooseKit(p, k);
+                p.closeInventory();
+            });
+        }
+        gui.open(viewer);
+    }
+
+    // ── Zuschauer ────────────────────────────────────────────────────
+
+    public static void spectatorTeleporter(Game g, Player viewer) {
+        Gui gui = new Gui(5, "<dim>» <acc>Teleporter").frame();
+        int slot = 10;
+        for (TeamState t : g.teams.values()) {
+            for (Player p : g.members(t)) {
+                if (slot > 34) break;
+                if (slot % 9 == 8) slot += 2;
+                gui.set(slot++, Gui.head(p, t.color.tag() + "<bold>" + Msg.esc(p.getName()),
+                        "<mut>Team " + t.color.colored(), "<mut>Kekse: <acc>" + Items.cookies(p),
+                        "<mut>Leben: <bad>" + (int) Math.ceil(p.getHealth()) + " ❤", "", "<acc>» Hinfliegen"), v -> {
+                    v.closeInventory();
+                    if (p.isOnline() && p.getWorld().equals(v.getWorld())) v.teleport(p.getLocation().add(0, 2, 0));
+                });
+            }
+        }
+        if (slot == 10) gui.set(22, Gui.item(Material.BARRIER, "<mut>Niemand im Spiel"), null);
+        gui.open(viewer);
+    }
+
+    public static void spectatorTeams(Game g, Player viewer) {
+        Gui gui = new Gui(3, "<dim>» <info>Basen & Cubes").frame();
+        int slot = 10;
+        for (TeamState t : g.teams.values()) {
+            if (slot % 9 == 8) slot += 2;
+            gui.set(slot++, Gui.item(t.color.wool(), t.color.colored() + " <txt>" + t.percent() + "%",
+                    Msg.bar(t.progress(), 16, "acc"), "<mut>Spieler: <txt>" + t.members.size() + " <dim>| <mut>Maschinen: <txt>" + t.machines.size(),
+                    "<mut>Konto: <ok>" + t.account, "", "<acc>» Zum Cube"), v -> {
+                v.closeInventory();
+                int[] c = t.base.cubeCells.get(t.base.cubeCells.size() / 2);
+                org.bukkit.Location l = new org.bukkit.Location(g.world, c[0] + 0.5, c[1] + 6, c[2] - 6.5);
+                l.setDirection(new org.bukkit.util.Vector(c[0] + 0.5, c[1], c[2] + 0.5).subtract(l.toVector()));
+                v.teleport(l);
+            });
+        }
+        gui.open(viewer);
+    }
+
+    // ── Statistiken ──────────────────────────────────────────────────
+
+    public static void stats(de.crafterteam.cookies.CookiesPlugin plugin, Player viewer, org.bukkit.OfflinePlayer target) {
+        de.crafterteam.cookies.stats.Stats.Entry e = plugin.stats().get(target.getUniqueId());
+        int xp = e == null ? 0 : e.get("xp");
+        int lvl = de.crafterteam.cookies.stats.Levels.level(xp);
+        int from = de.crafterteam.cookies.stats.Levels.xpFor(lvl), to = de.crafterteam.cookies.stats.Levels.xpFor(lvl + 1);
+        Gui gui = new Gui(4, "<dim>» <info>Stats <txt>" + Msg.esc(String.valueOf(target.getName()))).frame();
+        gui.set(4, Gui.head(target, "<acc><bold>" + Msg.esc(String.valueOf(target.getName())),
+                "<mut>Level <acc>" + lvl + " <dim>– " + de.crafterteam.cookies.stats.Levels.title(lvl),
+                Msg.bar((xp - from) / (double) Math.max(1, to - from), 16, "acc") + " <txt>" + (xp - from) + "<dim>/" + (to - from) + " XP"), null);
+        if (e == null) {
+            gui.set(22, Gui.item(Material.BARRIER, "<mut>Noch keine Runden gespielt"), null);
+            gui.open(viewer);
+            return;
+        }
+        int games = Math.max(1, e.get("games"));
+        Object[][] rows = {
+                {Material.GOLD_BLOCK, "Siege", e.get("wins") + " <dim>(" + Math.round(e.get("wins") * 100.0 / games) + " %)"},
+                {Material.CLOCK, "Runden", String.valueOf(e.get("games"))},
+                {Material.IRON_SWORD, "Kills", String.valueOf(e.get("kills"))},
+                {Material.SKELETON_SKULL, "Tode", String.valueOf(e.get("deaths"))},
+                {Material.COOKIE, "Kekse gesammelt", String.valueOf(e.get("cookies"))},
+                {Items.COOKIE_BLOCK, "Cube-Blöcke", String.valueOf(e.get("blocks"))},
+                {Material.RAW_GOLD, "Gold abgebaut", String.valueOf(e.get("gold"))}};
+        int[] slots = {19, 20, 21, 22, 23, 24, 25};
+        for (int i = 0; i < rows.length; i++)
+            gui.set(slots[i], Gui.item((Material) rows[i][0], "<mut>" + rows[i][1], "<txt><bold>" + rows[i][2]), null);
+        gui.open(viewer);
+    }
+
+    // ── Maschinen-Ausbau ─────────────────────────────────────────────
+
+    public static void machine(Game g, Player viewer, Machine m) {
+        Gui gui = new Gui(3, "<dim>» <acc>" + m.type.displayName() + " <dim>Stufe " + m.level).frame();
+        int cost = m.upgradeCost();
+        int perRun = (int) Math.round(m.type.amount() * (1 + 0.5 * (m.level - 1)));
+        gui.set(11, Gui.item(m.type.icon(), "<acc><bold>" + m.type.displayName() + " " + "★".repeat(m.level),
+                "<mut>Produziert <txt>" + perRun + " <mut>Kekse alle " + m.type.interval() + " s",
+                "<mut>Im Speicher: <acc>" + m.stored), null);
+        gui.set(15, Gui.item(cost < 0 ? Material.NETHER_STAR : Material.ANVIL, cost < 0 ? "<ok><bold>Voll ausgebaut" : "<acc><bold>Ausbauen auf Stufe " + (m.level + 1),
+                cost < 0 ? "<mut>Mehr geht nicht." : "<mut>+50 % Produktion", cost < 0 ? "" : "<mut>Kosten: <acc>" + cost + " 🍪"), cost < 0 ? null : p -> {
+            if (g.state != Game.State.RUNNING || g.team(p) != m.owner || !m.built()) return;
+            int c = m.upgradeCost();
+            if (c < 0 || !pay(g, p, c)) return;
+            m.level++;
+            m.updateLabel();
+            p.playSound(p.getLocation(), Sound.BLOCK_ANVIL_USE, 0.7f, 1.4f);
+            g.teamMessage(m.owner, "<acc>" + Msg.esc(p.getName()) + " <mut>baut die " + m.type.displayName() + " auf <txt>Stufe " + m.level + " <mut>aus.");
+            machine(g, p, m);
+        });
+        gui.open(viewer);
     }
 }

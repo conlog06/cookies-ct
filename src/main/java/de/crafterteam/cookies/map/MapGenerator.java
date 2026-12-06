@@ -85,25 +85,37 @@ public final class MapGenerator {
         return new MapGenerator(w, theme).build(teams);
     }
 
-    private Layout build(List<TeamColor> teams) {
-        Layout l = new Layout();
-        int n = teams.size();
-        int dist = n <= 4 ? 44 : 54;
-        l.radius = dist + 24;
-        centerIsland(l);
+    /** Abstand Mitte → Basis. */
+    public static int dist(int teams) {
+        return teams <= 4 ? 40 : 50;
+    }
+
+    /** Basis-Mittelpunkte + Blickrichtung zur Mitte: {cx, cz, fx, fz}. */
+    public static int[][] basePositions(int n) {
+        int dist = dist(n);
+        int[][] out = new int[n][];
         for (int i = 0; i < n; i++) {
             double a = Math.PI * 2 * i / n - Math.PI / 2;
             int cx = (int) Math.round(Math.cos(a) * dist), cz = (int) Math.round(Math.sin(a) * dist);
-            // Blickrichtung zur Mitte auf eine Achse runden (Inseln bleiben achsparallel)
-            int fx = 0, fz = 0;
+            int fx = 0, fz = 0;   // Blickrichtung zur Mitte auf eine Achse runden (Basen bleiben achsparallel)
             if (Math.abs(cx) >= Math.abs(cz)) fx = cx > 0 ? -1 : 1;
             else fz = cz > 0 ? -1 : 1;
-            Base b = new Base(teams.get(i), cx, cz, fx, fz);
+            out[i] = new int[]{cx, cz, fx, fz};
+        }
+        return out;
+    }
+
+    private Layout build(List<TeamColor> teams) {
+        Layout l = new Layout();
+        int n = teams.size();
+        l.radius = dist(n) + 30;
+        centerIsland(l);
+        int[][] pos = basePositions(n);
+        for (int i = 0; i < n; i++) {
+            Base b = new Base(teams.get(i), pos[i][0], pos[i][1], pos[i][2], pos[i][3]);
             teamIsland(b);
             l.bases.add(b);
-            // Gold-Insel auf halbem Weg
-            int mx = (int) Math.round(Math.cos(a) * dist * 0.5), mz = (int) Math.round(Math.sin(a) * dist * 0.5);
-            miniIsland(l, mx, mz);
+            miniIsland(l, (int) Math.round(pos[i][0] * 0.5), (int) Math.round(pos[i][1] * 0.5));   // Gold-Lichtung
         }
         lobby(l);
         return l;
@@ -137,9 +149,9 @@ public final class MapGenerator {
                 if (d > r + 0.3) continue;
                 Material m = d > r - 1.2 ? t.under : rnd.nextDouble() < 0.12 ? t.chip : t.cookie;   // Keks mit Schokostückchen
                 set(x, Y, z, m);
+                clearAbove(x, z);
             }
         }
-        underside(0, 0, r, 6, t.under);
         // Gold-Plateau in der Mitte
         for (int x = -2; x <= 2; x++) for (int z = -2; z <= 2; z++) set(x, Y + 1, z, Material.SMOOTH_QUARTZ);
         for (int x = -1; x <= 1; x++) for (int z = -1; z <= 1; z++) gold(l, x, Y + 2, z);
@@ -161,9 +173,20 @@ public final class MapGenerator {
     private void miniIsland(Layout l, int cx, int cz) {
         for (int x = -3; x <= 3; x++)
             for (int z = -3; z <= 3; z++)
-                if (x * x + z * z <= 10) set(cx + x, Y, cz + z, (x + z) % 2 == 0 ? t.floorA : t.floorB);
-        underside(cx, cz, 3, 3, t.under);
+                if (x * x + z * z <= 10) {
+                    set(cx + x, Y, cz + z, (x + z) % 2 == 0 ? t.floorA : t.floorB);
+                    for (int y = 1; y <= 4; y++) set(cx + x, Y + y, cz + z, Material.AIR);
+                }
         gold(l, cx, Y + 1, cz);
+        lanternPost(cx + 3, cz);
+    }
+
+    /** Luftraum über einer Fläche freiräumen (Bäume/Gras des Geländes). */
+    private void clearAbove(int x, int z) {
+        for (int y = 1; y <= 9; y++) {
+            Block b = w.getBlockAt(x, Y + y, z);
+            if (!b.getType().isAir()) b.setType(Material.AIR, false);
+        }
     }
 
     private void lanternPost(int x, int z) {
@@ -182,9 +205,9 @@ public final class MapGenerator {
                 boolean edge = Math.abs(lx) == 8 || Math.abs(lz) == 8 || Math.abs(lx) + Math.abs(lz) == 14;
                 Material m = edge ? c.terracotta() : ((lx + lz) & 1) == 0 ? t.floorA : t.floorB;
                 set(b.wx(lx, lz), Y, b.wz(lx, lz), m);
+                clearAbove(b.wx(lx, lz), b.wz(lx, lz));
             }
         }
-        underside(b.cx, b.cz, 8, 5, t.under);
         // Weg in Teamfarbe zur Mitte
         for (int lz = -1; lz <= 8; lz++) set(b.wx(0, lz), Y, b.wz(0, lz), c.concrete());
 
@@ -222,6 +245,7 @@ public final class MapGenerator {
         for (int lx = 9; lx <= 15; lx++) {
             for (int lz = -3; lz <= 3; lz++) {
                 set(b.wx(lx, lz), Y, b.wz(lx, lz), lx == 9 || lx == 15 || Math.abs(lz) == 3 ? c.concrete() : Material.SMOOTH_QUARTZ);
+                clearAbove(b.wx(lx, lz), b.wz(lx, lz));
             }
         }
         for (int lx = 9; lx <= 15; lx++) {
@@ -231,7 +255,6 @@ public final class MapGenerator {
                 if (xEdge || zEdge) set(b.wx(lx, lz), Y + 6, b.wz(lx, lz), c.glass());                                 // oberer Rahmen
             }
         }
-        underside(b.wx(12, 0), b.wz(12, 0), 3, 3, t.under);
         for (int y = 1; y <= CUBE; y++)
             for (int lz = -2; lz <= 2; lz++)
                 for (int lx = 10; lx <= 14; lx++) b.cubeCells.add(new int[]{b.wx(lx, lz), Y + y, b.wz(lx, lz)});

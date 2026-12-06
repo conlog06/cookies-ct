@@ -24,6 +24,7 @@ public final class Machine {
     private double prodAcc;
     int stored;
     int storedBlocks;
+    int level = 1;                       // Ausbau: Stufe 2 = +50 %, Stufe 3 = +100 %
     private TextDisplay label;
 
     Machine(MachineType type, TeamState owner, Block origin) {
@@ -75,7 +76,8 @@ public final class Machine {
         prodAcc += speed;
         if (prodAcc < type.interval()) return;
         prodAcc -= type.interval();
-        if (stored < cap) stored = Math.min(cap, stored + type.amount());
+        int amount = (int) Math.round(type.amount() * (1 + 0.5 * (level - 1)));
+        if (stored < cap) stored = Math.min(cap, stored + amount);
         if (Math.random() < type.blockChance() && storedBlocks < 8) storedBlocks++;
         origin.getWorld().spawnParticle(Particle.HAPPY_VILLAGER, origin.getLocation().add(0.5, type.height(), 0.5), 4, 0.4, 0.3, 0.4, 0);
         updateLabel();
@@ -83,8 +85,13 @@ public final class Machine {
 
     void updateLabel() {
         if (!built()) return;
-        label.text(Msg.mm(owner.color.tag() + "<bold>" + type.displayName() + "</bold>\n<acc>🍪 " + stored
+        label.text(Msg.mm(owner.color.tag() + "<bold>" + type.displayName() + "</bold> <acc>" + "★".repeat(level) + "\n<acc>🍪 " + stored
                 + (storedBlocks > 0 ? " <choc>▣ " + storedBlocks : "") + (stored == 0 ? "" : "\n<dim>Einsammeln: hinlaufen")));
+    }
+
+    /** Preis für die nächste Ausbaustufe (-1 = max). */
+    int upgradeCost() {
+        return level >= 3 ? -1 : (int) Math.round(type.price() * (level == 1 ? 0.75 : 1.5));
     }
 
     Location center() {
