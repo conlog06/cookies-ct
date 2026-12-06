@@ -96,7 +96,7 @@ public final class CookiesCommand implements BasicCommand {
         Msg.send(s, "<acc><bold>Stats von " + Msg.esc(e.name()));
         s.sendMessage(Msg.mm("  <mut>Siege <txt>" + e.get("wins") + " <dim>(" + Math.round(e.get("wins") * 100.0 / games) + " %) <dim>| <mut>Spiele <txt>" + e.get("games")));
         s.sendMessage(Msg.mm("  <mut>Kills <txt>" + e.get("kills") + " <dim>| <mut>Tode <txt>" + e.get("deaths")));
-        s.sendMessage(Msg.mm("  <mut>Kekse gesammelt <acc>" + e.get("cookies") + " <dim>| <mut>Cube-Blöcke <txt>" + e.get("blocks") + " <dim>| <mut>Gold <txt>" + e.get("gold")));
+        s.sendMessage(Msg.mm("  <mut>Kekse gesammelt <acc>" + e.get("cookies") + " <dim>| <mut>Cube-Blöcke <txt>" + e.get("blocks") + " <dim>| <mut>aus Quellen <txt>" + e.get("gold")));
     }
 
     private void top(CommandSender s, String key) {

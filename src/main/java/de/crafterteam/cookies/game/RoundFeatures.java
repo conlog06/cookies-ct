@@ -37,7 +37,7 @@ import java.util.concurrent.ThreadLocalRandom;
 final class RoundFeatures {
 
     enum Event {
-        GOLDRAUSCH("Goldrausch", "<acc>Alle Goldblöcke sind sofort zurück – und geben 60 s doppelt Kekse!"),
+        GOLDRAUSCH("Keksregen", "<acc>Die Keks-Quellen in der Mitte sprudeln 60 s doppelt so schnell!"),
         METEOR("Keks-Meteor", "<pri>Ein Keks-Meteor schlägt gleich ein – wer ist zuerst da?"),
         ZUCKERRAUSCH("Zuckerrausch", "<info>Alle bekommen 60 s Schnelligkeit II & Eile!"),
         DOPPELSCHICHT("Doppelschicht", "<ok>Alle Maschinen produzieren 60 s doppelt so schnell!"),
@@ -55,6 +55,7 @@ final class RoundFeatures {
     double machineBoost = 1;
     int cubeDiscount;
     boolean goldRush;
+    int spawnerBoost = 1;   // Keks-Quellen schneller (Event Goldrausch)
     private Event active;
     private int eventLeft;
     private int nextEvent;
@@ -131,7 +132,7 @@ final class RoundFeatures {
         switch (e) {
             case GOLDRAUSCH -> {
                 goldRush = true;
-                g.goldRespawn.replaceAll((k, v) -> 0);
+                spawnerBoost = 2;
             }
             case METEOR -> meteor();
             case ZUCKERRAUSCH -> {
@@ -151,6 +152,7 @@ final class RoundFeatures {
         machineBoost = 1;
         cubeDiscount = 0;
         goldRush = false;
+        spawnerBoost = 1;
     }
 
     /** Meteor: zeigt 10 s vorher die Einschlagstelle, dann regnet es Kekse & Keksblöcke. */

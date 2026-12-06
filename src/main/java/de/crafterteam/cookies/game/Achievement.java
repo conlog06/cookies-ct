@@ -5,8 +5,8 @@ import org.bukkit.Material;
 /** Fortschritte in der Runde – geben Kekse (Netherstern zeigt sie an). */
 public enum Achievement {
 
-    FIRST_GOLD("Erster Biss", "Baue deinen ersten Goldblock ab", Material.GOLD_NUGGET, 1, 4),
-    GOLD_DIGGER("Goldrausch", "Baue 25 Goldblöcke ab", Material.GOLD_BLOCK, 25, 20),
+    FIRST_GOLD("Erster Biss", "Sammle deinen ersten Keks an einer Keks-Quelle", Material.GOLD_NUGGET, 1, 4),
+    GOLD_DIGGER("Krümelsammler", "Sammle 150 Kekse an den Keks-Quellen", Material.GOLD_BLOCK, 150, 24),
     FIRST_KILL("Krümelmonster", "Erziele deinen ersten Kill", Material.STONE_SWORD, 1, 4),
     HUNTER("Keksjäger", "Erziele 10 Kills", Material.DIAMOND_SWORD, 10, 32),
     FIRST_MACHINE("Fabrikant", "Stelle deine erste Maschine auf", Material.FURNACE, 1, 8),

@@ -38,9 +38,12 @@ end-seconds: 12
 respawn-seconds: 5
 kill-reward: 3
 
-gold:
-  cookies: 2              # Kekse pro Goldblock (+ Upgrade "Goldgräber")
-  respawn-seconds: 20
+# Keks-Quellen: Kekse fallen von selbst (Mitte = große Quelle, Ring = 4 kleine, Lichtungen auf halbem Weg)
+spawners:
+  center: {interval: 3, amount: 3}
+  ring: {interval: 5, amount: 1}
+  glade: {interval: 8, amount: 1}
+  max-lying: 64           # mehr Kekse bleiben pro Quelle nicht liegen
 
 cube:
   cost-per-block: 4       # Kekse pro Cube-Block (Upgrade "Teigrabatt" senkt das)

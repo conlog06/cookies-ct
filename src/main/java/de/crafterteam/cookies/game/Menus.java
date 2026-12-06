@@ -398,7 +398,7 @@ public final class Menus {
         String[] l = {
                 "<dim>━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
                 "  <logo> <dim>| <mut>So geht's",
-                "  <acc>1. <mut>Goldblöcke in der Mitte abbauen → <acc>Kekse",
+                "  <acc>1. <mut>In der Mitte & auf den Lichtungen fallen <acc>Kekse <mut>von selbst – hinlaufen & einsammeln",
                 "  <acc>2. <mut>Kekse dem <pri>Meister Bäcker <mut>geben → Krümel füllt euren <pri>Cube",
                 "  <acc>3. <mut>Wer den Cube zuerst <acc>komplett <mut>füllt, gewinnt",
                 "  <ok>Bankier<mut>: Kekse sicher aufs Team-Konto (beim Tod verlierst du alle im Inventar!)",
@@ -497,7 +497,7 @@ public final class Menus {
                 {Material.SKELETON_SKULL, "Tode", String.valueOf(e.get("deaths"))},
                 {Material.COOKIE, "Kekse gesammelt", String.valueOf(e.get("cookies"))},
                 {Items.COOKIE_BLOCK, "Cube-Blöcke", String.valueOf(e.get("blocks"))},
-                {Material.RAW_GOLD, "Gold abgebaut", String.valueOf(e.get("gold"))}};
+                {Material.RAW_GOLD, "Kekse aus Quellen", String.valueOf(e.get("gold"))}};
         int[] slots = {19, 20, 21, 22, 23, 24, 25};
         for (int i = 0; i < rows.length; i++)
             gui.set(slots[i], Gui.item((Material) rows[i][0], "<mut>" + rows[i][1], "<txt><bold>" + rows[i][2]), null);

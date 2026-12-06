@@ -647,7 +647,7 @@ public final class Game {
         Bukkit.getScheduler().runTaskLater(plugin, () -> {
             if (plugin.isEnabled()) plugin.games().lobby();   // nächste Wartelobby schon vorbereiten
         }, 20L * 20);
-        broadcast("<acc><bold>Los geht's!</bold> <mut>Goldblöcke in der Mitte abbauen → Kekse → beim <pri>Bäcker <mut>abgeben → euer Cube füllt sich.");
+        broadcast("<acc><bold>Los geht's!</bold> <mut>In der Mitte fallen Kekse → einsammeln → beim <pri>Bäcker <mut>abgeben → euer Cube füllt sich.");
         broadcast("<mut>Kekse beim <ok>Bankier <mut>sichern, beim <acc>Händler <mut>Maschinen kaufen. Feinde können euren Cube zerstören!");
         for (TeamState t : teams.values()) updateBar(t);
     }
@@ -759,18 +759,7 @@ public final class Game {
     private void tickRunning() {
         seconds++;
         int limit = plugin.getConfig().getInt("time-limit-minutes", 30) * 60;
-        // Goldblöcke nachwachsen lassen
-        goldRespawn.replaceAll((k, v) -> v - 1);
-        goldRespawn.entrySet().removeIf(e -> {
-            if (e.getValue() > 0) return false;
-            for (int[] g : layout.gold) {
-                if (key(g[0], g[1], g[2]) == e.getKey()) {
-                    world.getBlockAt(g[0], g[1], g[2]).setType(Material.GOLD_BLOCK, false);
-                    world.spawnParticle(Particle.WAX_OFF, g[0] + 0.5, g[1] + 0.5, g[2] + 0.5, 8, 0.4, 0.4, 0.4, 0);
-                }
-            }
-            return true;
-        });
+        tickSpawners();
         int cap = plugin.getConfig().getInt("machines.storage", 96);
         features.second();
         if (state != State.RUNNING) return;
@@ -805,6 +794,60 @@ public final class Game {
                 end(best, "<mut>Zeit abgelaufen – der vollste Cube gewinnt.");
             }
         }
+    }
+
+    // ── Keks-Quellen (Mitte, Ring, Lichtungen) ───────────────────────
+
+    private org.bukkit.NamespacedKey spawnerKey;
+
+    /** Kekse fallen von selbst auf die Goldblöcke – Mitte am meisten, Lichtungen am wenigsten. */
+    private void tickSpawners() {
+        if (spawnerKey == null) spawnerKey = new org.bukkit.NamespacedKey(plugin, "spawner");
+        int speed = features.spawnerBoost;
+        boolean centerDone = false;
+        for (int[] gp : layout.gold) {
+            double r = Math.sqrt((double) gp[0] * gp[0] + (double) gp[2] * gp[2]);
+            String kind = r < 2 ? "center" : r < 8 ? "ring" : "glade";
+            if (kind.equals("center")) {
+                if (centerDone) continue;   // die 3×3-Mitte ist eine große Quelle
+                centerDone = true;
+            }
+            int interval = Math.max(1, plugin.getConfig().getInt("spawners." + kind + ".interval", kind.equals("center") ? 3 : kind.equals("ring") ? 5 : 8) / speed);
+            if (seconds % interval != 0) continue;
+            int amount = plugin.getConfig().getInt("spawners." + kind + ".amount", kind.equals("center") ? 3 : 1);
+            Location at = kind.equals("center") ? new Location(world, 0.5, MapGenerator.Y + 3.1, 0.5)
+                    : new Location(world, gp[0] + 0.5, gp[1] + 1.1, gp[2] + 0.5);
+            // Nicht endlos stapeln: max. 64 liegende Kekse pro Quelle
+            int lying = 0;
+            for (org.bukkit.entity.Item it : world.getNearbyEntitiesByType(org.bukkit.entity.Item.class, at, 2.5))
+                if (it.getItemStack().getType() == Items.COOKIE) lying += it.getItemStack().getAmount();
+            if (lying >= plugin.getConfig().getInt("spawners.max-lying", 64)) continue;
+            org.bukkit.entity.Item drop = world.dropItem(at, new ItemStack(Items.COOKIE, amount));
+            drop.setVelocity(new org.bukkit.util.Vector(0, 0.05, 0));
+            drop.getPersistentDataContainer().set(spawnerKey, org.bukkit.persistence.PersistentDataType.BYTE, (byte) 1);
+            world.spawnParticle(Particle.WAX_OFF, at, 4, 0.3, 0.2, 0.3, 0);
+        }
+        // Keks-Magnet (Upgrade): Kekse in der Nähe fliegen zum Spieler
+        for (TeamState t : teams.values()) {
+            int lvl = t.level(Upgrade.GOLD_BONUS);
+            if (lvl <= 0) continue;
+            for (Player p : members(t)) {
+                if (respawning.contains(p.getUniqueId())) continue;
+                for (org.bukkit.entity.Item it : world.getNearbyEntitiesByType(org.bukkit.entity.Item.class, p.getLocation(), 2.0 + lvl * 2)) {
+                    if (it.getItemStack().getType() == Items.COOKIE && it.getPickupDelay() <= 0) it.teleport(p.getLocation());
+                }
+            }
+        }
+    }
+
+    /** Aufgesammelt: Kekse aus einer Quelle zählen für Fortschritte & Statistik. */
+    void pickedUp(Player p, org.bukkit.entity.Item item) {
+        if (spawnerKey == null || !item.getPersistentDataContainer().has(spawnerKey)) return;
+        int n = item.getItemStack().getAmount();
+        earned(p, n);
+        achieve(p, Achievement.FIRST_GOLD, 1);
+        achieve(p, Achievement.GOLD_DIGGER, n);
+        plugin.stats().add(p.getUniqueId(), p.getName(), "gold", n);
     }
 
     Player nearestEnemy(Player p) {

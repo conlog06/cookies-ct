@@ -111,7 +111,9 @@ public final class GameListener implements Listener {
     public void onPickup(EntityPickupItemEvent e) {
         if (!(e.getEntity() instanceof Player p)) return;
         Game g = game(p);
-        if (g != null && !running(g, p)) e.setCancelled(true);
+        if (g == null) return;
+        if (!running(g, p)) e.setCancelled(true);
+        else g.pickedUp(p, e.getItem());
     }
 
     @EventHandler
@@ -413,26 +415,11 @@ public final class GameListener implements Listener {
             return;
         }
         long k = Game.key(b);
-        // Goldblöcke in der Mitte → Kekse
-        if (b.getType() == Material.GOLD_BLOCK && g.isGold(b)) {
-            e.setDropItems(false);
-            e.setExpToDrop(0);
-            TeamState t = g.team(p);
-            int amount = (plugin.getConfig().getInt("gold.cookies", 2) + t.level(Upgrade.GOLD_BONUS)) * (g.features.goldRush ? 2 : 1);
-            b.getWorld().dropItemNaturally(b.getLocation().add(0.5, 0.5, 0.5), new ItemStack(Items.COOKIE, amount));
-            g.goldRespawn.put(k, plugin.getConfig().getInt("gold.respawn-seconds", 20));
-            g.earned(p, amount);
-            g.achieve(p, Achievement.FIRST_GOLD, 1);
-            g.achieve(p, Achievement.GOLD_DIGGER, 1);
-            plugin.stats().add(p.getUniqueId(), p.getName(), "gold", 1);
-            p.playSound(b.getLocation(), Sound.BLOCK_AMETHYST_BLOCK_BREAK, 0.8f, 1.6f);
-            return;
-        }
         // Golderz in den Hügeln (wächst nicht nach)
         if (b.getType() == Material.GOLD_ORE && !g.placed.contains(k)) {
             e.setDropItems(false);
             e.setExpToDrop(0);
-            int amount = (1 + g.team(p).level(Upgrade.GOLD_BONUS)) * (g.features.goldRush ? 2 : 1);
+            int amount = g.features.goldRush ? 2 : 1;
             b.getWorld().dropItemNaturally(b.getLocation().add(0.5, 0.5, 0.5), new ItemStack(Items.COOKIE, amount));
             g.earned(p, amount);
             g.achieve(p, Achievement.FIRST_GOLD, 1);

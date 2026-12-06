@@ -16,7 +16,7 @@ public enum Upgrade {
     REGEN(Category.ALLGEMEIN, "Ofenwärme", Material.CAMPFIRE, new int[]{40}, "Regeneration auf der eigenen Insel"),
     // Wirtschaft
     MACHINE_SPEED(Category.WIRTSCHAFT, "Maschinenöl", Material.HONEY_BOTTLE, new int[]{48, 104, 176}, "Maschinen +25 % schneller pro Stufe"),
-    GOLD_BONUS(Category.WIRTSCHAFT, "Goldgräber", Material.RAW_GOLD, new int[]{40, 96}, "+1 Keks pro Goldblock und Stufe"),
+    GOLD_BONUS(Category.WIRTSCHAFT, "Keks-Magnet", Material.LODESTONE, new int[]{40, 96}, "Kekse in der Nähe fliegen zu euch (4 / 6 Blöcke)"),
     INTEREST(Category.WIRTSCHAFT, "Zinsen", Material.EMERALD, new int[]{96}, "Team-Konto +3 % pro Minute (max. 16)");
 
     public enum Category {

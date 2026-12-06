@@ -6,7 +6,7 @@ Inspiriert vom GommeHD-Modus **Cookies**, komplett neu programmiert – mit eige
 Füllt den **Cube** neben eurer Basis (5×5×5) als Erste komplett mit Keksblöcken.
 
 ## So läuft eine Runde
-1. **Goldblöcke** in der Mitte (und auf den kleinen Inseln) abbauen → **Kekse**. Gold wächst nach 20 s nach.
+1. In der **Mitte** (große Quelle alle 3 s), am Ring und auf den **Gold-Lichtungen** fallen **Kekse von selbst** – hinlaufen und einsammeln.
 2. Kekse dem **Meister Bäcker** geben → der Lehrling **Krümel** setzt Block für Block in euren Cube (4 Kekse pro Block).
 3. **Bankier:** Kekse aufs **Team-Konto** – dort sind sie sicher. Wer stirbt, verliert alle Kekse im Inventar (sie fallen auf den Boden) – gekaufte Items bleiben.
 4. **Händler:** Blöcke, Waffen, Rüstung, Werkzeuge, Bogen, Spezial-Items und **Maschinen**.
@@ -32,6 +32,9 @@ Läuft auf dem Cookies-Server zusätzlich das **LobbySystem** (Modus `game`, gle
 - **Stats** (Siege, Kills, Tode, Runden) → Lobby-Profil, Bestenlisten (`/setleaderboard cookies_wins`), Wochen-Challenges
 - **Level** im Lobby-Profil, **Lobby-XP** (`xp-factor`) und **Coins** pro Runde/Sieg/Kill
 Einstellbar unter `lobbysystem:` in der `config.yml`. Ohne LobbySystem ändert sich nichts.
+
+## 1.1.1
+- **Keks-Quellen statt Abbauen:** In der Mitte und auf den Lichtungen fallen Kekse von selbst (`spawners`). Upgrade „Goldgräber“ → **Keks-Magnet**, Event „Goldrausch“ → **Keksregen** (Quellen doppelt so schnell).
 
 ## Neu in 1.1.0
 1. **Landschafts-Maps** statt Himmelsinseln (s. oben).
