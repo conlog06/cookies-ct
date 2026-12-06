@@ -484,8 +484,17 @@ public final class Game {
 
     /** (Wieder-)Einstieg an der eigenen Basis mit Kit. */
     void spawn(Player p, TeamState t) {
-        respawning.remove(p.getUniqueId());
-        PlayerSnapshot.reset(p);
+        boolean respawn = respawning.remove(p.getUniqueId());
+        if (respawn) {
+            // Gekaufte Items bleiben nach dem Tod (nur Kekse fallen) – nur Zustand zurücksetzen
+            for (org.bukkit.potion.PotionEffect e : p.getActivePotionEffects()) p.removePotionEffect(e.getType());
+            p.setHealth(PlayerSnapshot.maxHealth(p));
+            p.setFoodLevel(20);
+            p.setFireTicks(0);
+            p.setFallDistance(0f);
+        } else {
+            PlayerSnapshot.reset(p);
+        }
         p.setGameMode(GameMode.SURVIVAL);
         p.teleport(t.base.spawn);
         giveKit(p, t);

@@ -8,7 +8,7 @@ Füllt den **Cube** neben eurer Basis (5×5×5) als Erste komplett mit Keksblöc
 ## So läuft eine Runde
 1. **Goldblöcke** in der Mitte (und auf den kleinen Inseln) abbauen → **Kekse**. Gold wächst nach 20 s nach.
 2. Kekse dem **Meister Bäcker** geben → der Lehrling **Krümel** setzt Block für Block in euren Cube (4 Kekse pro Block).
-3. **Bankier:** Kekse aufs **Team-Konto** – dort sind sie sicher. Wer stirbt, verliert alle Kekse im Inventar (sie fallen auf den Boden).
+3. **Bankier:** Kekse aufs **Team-Konto** – dort sind sie sicher. Wer stirbt, verliert alle Kekse im Inventar (sie fallen auf den Boden) – gekaufte Items bleiben.
 4. **Händler:** Blöcke, Waffen, Rüstung, Werkzeuge, Bogen, Spezial-Items und **Maschinen**.
 5. **Maschinen** (Keks-Pflanze, Fabrik, Bohrer, Schrein) nahe der Basis aufstellen → bauen sich selbst auf und produzieren Kekse. Einsammeln: hinlaufen. **Gegner können sie ausrauben!** Manchmal gibt's Keksblöcke (Händler: 2 Kekse, abbauen: 1 Keks).
 6. **Hexe:** Team-Upgrades in drei Gruppen – Bäcker (Baugeschwindigkeit, Rabatt), Allgemein (Schärfe, Schutz, Eile, Tempo, Regeneration), Wirtschaft (Maschinenöl, Goldgräber, Zinsen).
