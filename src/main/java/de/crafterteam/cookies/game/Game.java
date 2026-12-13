@@ -256,6 +256,7 @@ public final class Game {
     void transferTo(Game ng) {
         if (destroyed) return;
         int left = Math.max(countdown, 10);
+        ng.votingDone = true;   // vor dem Umzug, damit das Abstimmungs-Item nicht mehr erscheint
         for (Player p : players()) {
             TeamColor c = chosen.get(p.getUniqueId());
             StartKit k = kits.get(p.getUniqueId());

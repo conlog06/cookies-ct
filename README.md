@@ -26,7 +26,7 @@ Pro Runde eine frisch generierte **Landschaft** (kein Himmel, kein Void):
 - Landschaften: **Sommerwiese**, **Kirschblütental**, **Lebkuchendorf** (Schnee) · Varianten in `maps`
 - Die Map wird asynchron generiert – kein Lag für laufende Runden.
 
-## Neu in 1.3.0
+## Neu in 1.3.0 (aktuell 1.3.1)
 1. **Map-Abstimmung** in der Lobby: Landschaft, Teamgröße und Modus wählen – die Map wird erst danach generiert (`voting.end-at`).
 2. **Kosmetik-Shop** (Smaragd / `/cookies kosmetik`): 5 Kill-Effekte, 5 Spuren, 4 Siegestänze – bezahlt mit Coins (mit `lobbysystem.mysql` das gemeinsame Lobby-Guthaben, sonst eigene Cookies-Coins).
 3. **Party-Teams**: Mitglieder einer BungeeSystem-Party landen im selben Team (`lobbysystem.mysql` nötig).
