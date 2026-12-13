@@ -11,7 +11,7 @@ Füllt den **Cube** neben eurer Basis (5×5×5) als Erste komplett mit Keksblöc
 3. **Bankier:** Kekse aufs **Team-Konto** – dort sind sie sicher. Wer stirbt, verliert alle Kekse im Inventar (sie fallen auf den Boden) – gekaufte Items bleiben.
 4. **Händler:** Blöcke, Waffen, Rüstung, Werkzeuge, Bogen, Spezial-Items und **Maschinen**.
 5. **Maschinen** (Keks-Pflanze, Fabrik, Bohrer, Schrein) nahe der Basis aufstellen → bauen sich selbst auf und produzieren Kekse. Einsammeln: hinlaufen. **Gegner können sie ausrauben!** Manchmal gibt's Keksblöcke (Händler: 2 Kekse, abbauen: 1 Keks).
-6. **Hexe:** Team-Upgrades in drei Gruppen – Bäcker (Baugeschwindigkeit, Rabatt), Allgemein (Schärfe, Schutz, Eile, Tempo, Regeneration), Wirtschaft (Maschinenöl, Goldgräber, Zinsen).
+6. **Hexe:** Team-Upgrades in drei Gruppen – Bäcker (Baugeschwindigkeit, Rabatt), Allgemein (Schärfe, Schutz, Eile, Tempo, Regeneration), Wirtschaft (Maschinenöl, Keks-Magnet, Zinsen).
 7. **Feinde können euren Cube abbauen** – die Prozentanzeige im Scoreboard und die Bossbar zeigen sofort, wenn was fehlt.
 8. **Fortschritte** (Netherstern): Erster Biss, Goldrausch, Keksjäger, Fabrikant, Keksdieb, Saboteur … geben Extra-Kekse.
 
@@ -25,6 +25,17 @@ Pro Runde eine frisch generierte **Landschaft** (kein Himmel, kein Void):
 - **Team-Basen**: Bäckerei-Fassade mit Markise & Schornstein, 4 NPCs, Cube mit Glasrahmen, Platz für Maschinen
 - Landschaften: **Sommerwiese**, **Kirschblütental**, **Lebkuchendorf** (Schnee) · Varianten in `maps`
 - Die Map wird asynchron generiert – kein Lag für laufende Runden.
+
+## Neu in 1.3.0
+1. **Map-Abstimmung** in der Lobby: Landschaft, Teamgröße und Modus wählen – die Map wird erst danach generiert (`voting.end-at`).
+2. **Kosmetik-Shop** (Smaragd / `/cookies kosmetik`): 5 Kill-Effekte, 5 Spuren, 4 Siegestänze – bezahlt mit Coins (mit `lobbysystem.mysql` das gemeinsame Lobby-Guthaben, sonst eigene Cookies-Coins).
+3. **Party-Teams**: Mitglieder einer BungeeSystem-Party landen im selben Team (`lobbysystem.mysql` nötig).
+4. **Ranked & Saisons**: Elo (Start 1000), Ränge Bronze → Champion, monatliche Saison mit Coin-Belohnung & weichem Reset, Saison-Top-10 (`/cookies ranked`).
+5. **Keks-Rush**: Varianten mit `mode: rush` – 15 Min., Cube-Block 2 Kekse, Quellen/Maschinen/Events/Boss doppelt so schnell.
+6. **Neue Items & Maschine**: Brücken-Ei, Rettungsplattform, Spion-Fernrohr, Keks-Bombe; neue Maschine **Keks-Ofen** (40 Kekse).
+7. **Sieg-Replay**: Kamerafahrt um den Sieger-Cube, der sich im Zeitraffer füllt.
+8. **Admin-Tools**: `/cookies forcemap <Variante>`, `pause`, `setteam <Spieler> <Team>`, `debug`.
+9. **Eigenes Resourcepack**: Keks- und Keksblock-Texturen, Icons für Maschinen & Spezial-Items. Ausgeliefert über einen eingebauten Webserver – **`resource-pack.host.public-address`** (IP/Domain) setzen und Port **8166** freigeben. Quelle: `tools/build_pack.py` → `resourcepack/`.
 
 ## 1.2.1
 - **Keks-Quellen statt Abbauen:** In der Mitte und auf den Lichtungen fallen Kekse von selbst (`spawners`). Upgrade „Goldgräber“ → **Keks-Magnet**, Event „Goldrausch“ → **Keksregen** (Quellen doppelt so schnell).
