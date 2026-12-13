@@ -15,7 +15,8 @@ import java.util.UUID;
 /** Einfache Statistiken in stats.yml (wins, losses, games, kills, deaths, cookies, blocks, gold). */
 public final class Stats {
 
-    public static final List<String> KEYS = List.of("wins", "losses", "games", "kills", "deaths", "cookies", "blocks", "gold", "xp");
+    public static final List<String> KEYS = List.of("wins", "losses", "games", "kills", "deaths", "cookies", "blocks", "gold", "xp",
+            "coins", "elo", "season", "season_peak", "season_last", "season_last_peak", "cos_owned", "cos_kill", "cos_trail", "cos_win");
 
     public record Entry(UUID id, String name, Map<String, Integer> values) {
         public int get(String k) {
@@ -56,6 +57,13 @@ public final class Stats {
         entries.put(id, fixed);
         dirty = true;
         plugin.lobbyBridge().stat(id, name, key, amount);
+    }
+
+    /** Wert direkt setzen (Elo, Saison, Auswahl). */
+    public void set(UUID id, String name, String key, int value) {
+        Entry e = entries.computeIfAbsent(id, i -> new Entry(i, name, new HashMap<>()));
+        e.values().put(key, value);
+        dirty = true;
     }
 
     public Entry get(UUID id) {

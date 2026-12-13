@@ -20,12 +20,14 @@ public final class Items {
     public static final Material COOKIE_BLOCK = Material.BROWN_GLAZED_TERRACOTTA;
 
     private static NamespacedKey key;
+    private static CookiesPlugin plugin;
 
     private Items() {
     }
 
-    static void init(CookiesPlugin plugin) {
-        key = new NamespacedKey(plugin, "item");
+    static void init(CookiesPlugin pl) {
+        plugin = pl;
+        key = new NamespacedKey(pl, "item");
     }
 
     public static ItemStack tagged(Material m, int amount, String id, String name, String... lore) {
@@ -39,6 +41,11 @@ public final class Items {
             meta.addItemFlags(ItemFlag.HIDE_ATTRIBUTES, ItemFlag.HIDE_ADDITIONAL_TOOLTIP, ItemFlag.HIDE_UNBREAKABLE);
         });
         return it;
+    }
+
+    /** Eigenes Modell aus dem Cookies-Resourcepack. */
+    public static ItemStack model(ItemStack it, String name) {
+        return plugin == null || plugin.resourcePack() == null ? it : plugin.resourcePack().model(it, name);
     }
 
     public static String id(ItemStack it) {

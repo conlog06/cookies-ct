@@ -5,6 +5,8 @@ api-version: '26.3'
 author: Constantin
 description: Cookies – Team-Spielmodus. Kekse sammeln, Cube füllen, Maschinen bauen.
 softdepend: [LuckPerms, LobbySystem]
+libraries:
+  - com.mysql:mysql-connector-j:9.1.0
 permissions:
   cookies.start:
     description: Runde sofort starten

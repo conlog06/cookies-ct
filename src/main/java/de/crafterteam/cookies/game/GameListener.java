@@ -160,6 +160,19 @@ public final class GameListener implements Listener {
                 return;
             }
         }
+        // Spion-Fernrohr: Infos zu allen Teams
+        if (item != null && item.getType() == Material.SPYGLASS && running(g, p)) {
+            Long l0 = lastUse.get(p.getUniqueId());
+            if (l0 == null || System.currentTimeMillis() - l0 > 1500) {
+                lastUse.put(p.getUniqueId(), System.currentTimeMillis());
+                Msg.send(p, "<info><bold>Spion-Bericht</bold>");
+                for (TeamState t : g.teams.values())
+                    p.sendMessage(Msg.mm("  " + t.color.colored() + " <txt>" + t.percent() + "% <dim>| <mut>Konto <ok>" + t.account
+                            + " <dim>| <mut>Maschinen <txt>" + t.machines.size() + " <dim>| <mut>Fallen <txt>" + t.traps.size()
+                            + (g.features.shielded(t) ? " <info>(Schild!)" : "")));
+            }
+            return;
+        }
         if (id == null) return;
         long now = System.currentTimeMillis();
         Long last = lastUse.get(p.getUniqueId());
@@ -185,9 +198,28 @@ public final class GameListener implements Listener {
                 e.setCancelled(true);
                 if (!debounce) Menus.kits(g, p);
             }
+            case "vote" -> {
+                e.setCancelled(true);
+                if (!debounce) Menus.vote(g, p);
+            }
+            case "cosmetics" -> {
+                e.setCancelled(true);
+                if (!debounce) Menus.cosmetics(plugin, p, Cosmetic.Category.KILL);
+            }
+            case "bridge_egg" -> {
+                e.setCancelled(true);
+                if (debounce || !running(g, p)) break;
+                item.setAmount(item.getAmount() - 1);
+                bridgeEgg(g, p);
+            }
+            case "rescue" -> {
+                e.setCancelled(true);
+                if (debounce || !running(g, p)) break;
+                if (rescuePlatform(g, p)) item.setAmount(item.getAmount() - 1);
+            }
             case "mystats" -> {
                 e.setCancelled(true);
-                if (!debounce) Menus.stats(plugin, p, p);
+                if (!debounce) Menus.ranked(plugin, p);
             }
             case "tracker" -> {
                 e.setCancelled(true);
@@ -441,6 +473,12 @@ public final class GameListener implements Listener {
             e.setDropItems(false);
             b.getWorld().dropItemNaturally(b.getLocation().add(0.5, 0.5, 0.5), new ItemStack(Items.COOKIE, 1));
             cubeOwner.filled = Math.max(0, cubeOwner.filled - 1);
+            int cellIndex = cubeOwner.base.cubeCells.indexOf(null);
+            for (int i = 0; i < cubeOwner.base.cubeCells.size(); i++) {
+                int[] c = cubeOwner.base.cubeCells.get(i);
+                if (c[0] == b.getX() && c[1] == b.getY() && c[2] == b.getZ()) cellIndex = i;
+            }
+            if (cellIndex >= 0) cubeOwner.history.add(new int[]{g.secondsPlayed(), cellIndex, -1});
             g.cubeChanged(cubeOwner);
             g.achieve(p, Achievement.SABOTEUR, 1);
             long now = System.currentTimeMillis();
@@ -540,5 +578,70 @@ public final class GameListener implements Listener {
                 + Msg.esc(p.getName()) + "<dim>: <txt>" + Msg.esc(text));
         e.viewers().removeIf(v -> v instanceof Player vp && !audience.contains(vp.getUniqueId()));
         e.renderer((source, displayName, message, viewer) -> line);
+    }
+
+    // ── Spezial-Items ────────────────────────────────────────────────
+
+    /** Brücken-Ei: legt hinter dem fliegenden Ei eine Brücke aus Teamwolle (max. 32 Blöcke). */
+    private void bridgeEgg(Game g, Player p) {
+        TeamState t = g.team(p);
+        org.bukkit.entity.Egg egg = p.launchProjectile(org.bukkit.entity.Egg.class, p.getLocation().getDirection().multiply(1.3));
+        p.playSound(p.getLocation(), Sound.ENTITY_EGG_THROW, 1f, 1f);
+        int[] placedCount = {0};
+        org.bukkit.Bukkit.getScheduler().runTaskTimer(plugin, task -> {
+            if (!egg.isValid() || placedCount[0] >= 32 || g.state != Game.State.RUNNING) {
+                egg.remove();
+                task.cancel();
+                return;
+            }
+            Location l = egg.getLocation().subtract(0, 2, 0);
+            if (l.distanceSquared(p.getLocation()) < 4) return;   // nicht direkt unter dem Werfer
+            for (int dx = -1; dx <= 1; dx++) {
+                Block b = l.getBlock().getRelative(dx, 0, 0);
+                if (Math.abs(egg.getVelocity().getX()) > Math.abs(egg.getVelocity().getZ())) b = l.getBlock().getRelative(0, 0, dx);
+                if (!b.getType().isAir() || g.isCube(b) || g.nearProtected(b.getLocation().add(0.5, 0, 0.5), 1.8)) continue;
+                if (b.getY() > de.crafterteam.cookies.map.MapGenerator.Y + 35) continue;
+                b.setType(t.color.wool(), false);
+                g.placed.add(Game.key(b));
+                placedCount[0]++;
+            }
+            b0Sound(l);
+        }, 2L, 1L);
+    }
+
+    private static void b0Sound(Location l) {
+        l.getWorld().playSound(l, Sound.BLOCK_WOOL_PLACE, 0.4f, 1.2f);
+    }
+
+    /** Rettungsplattform: 3×3 Schleim unter dem Spieler, verschwindet nach 10 s. */
+    private boolean rescuePlatform(Game g, Player p) {
+        Block center = p.getLocation().getBlock().getRelative(BlockFace.DOWN);
+        java.util.List<Block> placed = new java.util.ArrayList<>();
+        for (int dx = -1; dx <= 1; dx++)
+            for (int dz = -1; dz <= 1; dz++) {
+                Block b = center.getRelative(dx, 0, dz);
+                if (b.getType().isAir() && !g.isCube(b)) {
+                    b.setType(Material.SLIME_BLOCK, false);
+                    placed.add(b);
+                }
+            }
+        if (placed.isEmpty()) {
+            Msg.send(p, "<mut>Unter dir ist schon Boden.");
+            return false;
+        }
+        p.setFallDistance(0f);
+        p.playSound(p.getLocation(), Sound.BLOCK_SLIME_BLOCK_PLACE, 1f, 1f);
+        org.bukkit.Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            for (Block b : placed) if (b.getType() == Material.SLIME_BLOCK) b.setType(Material.AIR, false);
+        }, 200L);
+        return true;
+    }
+
+    @EventHandler
+    public void onCreatureSpawn(org.bukkit.event.entity.CreatureSpawnEvent e) {
+        if (game(e.getLocation().getWorld()) == null) return;
+        var r = e.getSpawnReason();
+        if (r == org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason.EGG || r == org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason.NATURAL)
+            e.setCancelled(true);
     }
 }

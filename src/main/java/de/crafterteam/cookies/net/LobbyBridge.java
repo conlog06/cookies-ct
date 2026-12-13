@@ -34,6 +34,11 @@ public final class LobbyBridge {
         return game != null;
     }
 
+    /** Vergibt das LobbySystem selbst Coins (CoinAPI)? */
+    public boolean coinsActive() {
+        return coins != null && addCoins != null;
+    }
+
     /** Beim Start (verzögert, damit LobbySystem schon geladen ist). */
     public void init() {
         if (!plugin.getConfig().getBoolean("lobbysystem.enabled", true)) return;

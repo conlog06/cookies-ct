@@ -9,6 +9,7 @@ import java.util.List;
 public enum MachineType {
 
     PFLANZE("Keks-Pflanze", Material.FLOWERING_AZALEA, 16, 4, 8, 1, 0.02),
+    OFEN("Keks-Ofen", Material.FURNACE, 40, 6, 5, 1, 0.03),
     FABRIK("Fabrik", Material.BLAST_FURNACE, 64, 8, 6, 2, 0.05),
     BOHRER("Bohrer", Material.PISTON, 104, 10, 6, 3, 0.06),
     SCHREIN("Schrein", Material.END_CRYSTAL, 208, 15, 5, 6, 0.10);
@@ -53,6 +54,13 @@ public enum MachineType {
                 l.add(new Part(0, 0, 0, Material.MOSS_BLOCK));
                 for (int[] d : new int[][]{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) l.add(new Part(d[0], 0, d[1], Material.MOSS_CARPET));
                 l.add(new Part(0, 1, 0, Material.FLOWERING_AZALEA));
+            }
+            case OFEN -> {
+                ring(l, 0, Material.STONE_BRICKS, Material.STONE_BRICKS);
+                l.add(new Part(0, 0, 0, Material.FURNACE));
+                ring(l, 1, Material.STONE_BRICK_WALL, Material.AIR);
+                l.add(new Part(0, 1, 0, Material.STONE_BRICKS));
+                l.add(new Part(0, 2, 0, Material.CAMPFIRE));
             }
             case FABRIK -> {
                 ring(l, 0, Material.BRICKS, Material.BRICKS);

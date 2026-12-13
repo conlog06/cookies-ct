@@ -46,6 +46,58 @@ public final class CookiesCommand implements BasicCommand {
             case "join", "spielen" -> { if (s instanceof Player p) plugin.games().join(p); }
             case "leave", "verlassen" -> { if (s instanceof Player p) plugin.games().leave(p); }
             case "spec", "zuschauen" -> { if (s instanceof Player p) plugin.games().spectate(p); }
+            case "kosmetik", "cosmetics", "shop" -> {
+                if (s instanceof Player p) de.crafterteam.cookies.game.Menus.cosmetics(plugin, p, de.crafterteam.cookies.game.Cosmetic.Category.KILL);
+            }
+            case "ranked", "saison", "season", "rang" -> { if (s instanceof Player p) de.crafterteam.cookies.game.Menus.ranked(plugin, p); }
+            case "vote", "abstimmen", "map" -> {
+                if (!(s instanceof Player p)) return;
+                Game g = plugin.games().get(p);
+                if (g != null) de.crafterteam.cookies.game.Menus.vote(g, p);
+            }
+            case "forcemap" -> {
+                if (!s.hasPermission("cookies.admin")) return;
+                Game g = s instanceof Player p && plugin.games().get(p) != null ? plugin.games().get(p) : plugin.games().current();
+                Game.Variant v = args.length > 1 ? plugin.games().variant(String.join(" ", java.util.Arrays.copyOfRange(args, 1, args.length))) : null;
+                if (g == null || v == null) {
+                    Msg.send(s, "<bad>/cookies forcemap <Variante> <dim>– " + plugin.games().variants().stream().map(Game.Variant::name).toList());
+                    return;
+                }
+                g.forceVariant(v.name());
+                Msg.send(s, "<ok>Nächste Map: <txt>" + Msg.esc(v.name()));
+            }
+            case "pause" -> {
+                if (!s.hasPermission("cookies.admin")) return;
+                Game g = s instanceof Player p && plugin.games().get(p) != null ? plugin.games().get(p) : plugin.games().current();
+                if (g != null) Msg.send(s, g.togglePause() ? "<mut>Pausiert." : "<mut>Fortgesetzt.");
+            }
+            case "setteam" -> {
+                if (!s.hasPermission("cookies.admin")) return;
+                if (args.length < 3) {
+                    Msg.send(s, "<bad>/cookies setteam <Spieler> <Team>");
+                    return;
+                }
+                Player t = org.bukkit.Bukkit.getPlayerExact(args[1]);
+                de.crafterteam.cookies.game.TeamColor c = null;
+                for (de.crafterteam.cookies.game.TeamColor tc : de.crafterteam.cookies.game.TeamColor.values())
+                    if (tc.name().equalsIgnoreCase(args[2]) || tc.displayName().equalsIgnoreCase(args[2])) c = tc;
+                Game g = t == null ? null : plugin.games().get(t);
+                if (g == null || c == null) {
+                    Msg.send(s, "<bad>Spieler nicht in einer Runde oder Team unbekannt.");
+                    return;
+                }
+                g.setTeam(t, c);
+                Msg.send(s, "<ok>" + Msg.esc(t.getName()) + " → " + c.colored());
+            }
+            case "debug" -> {
+                if (!s.hasPermission("cookies.admin")) return;
+                for (Game g : plugin.games().all()) {
+                    Msg.send(s, "<acc>Runde " + g.world().getName());
+                    for (String line : g.debug()) s.sendMessage(Msg.mm("  " + line));
+                }
+                s.sendMessage(Msg.mm("  <mut>Resourcepack: <txt>" + (plugin.resourcePack().active() ? "aktiv" : "aus")
+                        + " <dim>| <mut>Lobby-DB Coins: <txt>" + plugin.coins().shared()));
+            }
             case "start" -> {
                 if (!(s instanceof Player p)) return;
                 if (!p.hasPermission("cookies.start")) {
@@ -77,7 +129,7 @@ public final class CookiesCommand implements BasicCommand {
     private void help(CommandSender s) {
         Msg.send(s, "<logo> <dim>| <mut>Befehle");
         String[][] l = {{"join", "Runde beitreten"}, {"leave", "Runde verlassen"}, {"zuschauen", "laufender Runde zuschauen"},
-                {"stats [spieler]", "Statistiken"}, {"top [wins|kills|cookies|blocks]", "Bestenliste"}, {"start", "Runde sofort starten (VIP)"}};
+                {"stats [spieler]", "Statistiken"}, {"ranked", "Rang & Saison"}, {"kosmetik", "Kosmetik-Shop"}, {"vote", "Map-Abstimmung"}, {"top [wins|kills|cookies|blocks]", "Bestenliste"}, {"start", "Runde sofort starten (VIP)"}};
         for (String[] e : l) s.sendMessage(Msg.mm("  <acc>/cookies " + e[0] + " <dim>– <mut>" + e[1]));
     }
 
@@ -113,7 +165,8 @@ public final class CookiesCommand implements BasicCommand {
         List<String> out = new ArrayList<>();
         if (args.length <= 1) {
             String pre = args.length == 0 ? "" : args[0].toLowerCase(Locale.ROOT);
-            for (String c : List.of("join", "leave", "zuschauen", "stats", "top", "start", "setlobby", "reload"))
+            for (String c : List.of("join", "leave", "zuschauen", "stats", "top", "start", "kosmetik", "ranked", "vote",
+                    "forcemap", "pause", "setteam", "debug", "setlobby", "reload"))
                 if (c.startsWith(pre)) out.add(c);
         } else if (args.length == 2 && args[0].equalsIgnoreCase("top")) {
             for (String k : Stats.KEYS) if (k.startsWith(args[1].toLowerCase(Locale.ROOT))) out.add(k);

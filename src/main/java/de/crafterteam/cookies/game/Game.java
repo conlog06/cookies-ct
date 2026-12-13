@@ -60,7 +60,11 @@ public final class Game {
     public enum State { WAITING, COUNTDOWN, RUNNING, ENDING }
 
     /** Eine Map-Variante aus der config (Name, Thema, Teams, Spieler pro Team). */
-    public record Variant(String name, Theme theme, int teams, int teamSize) {}
+    public record Variant(String name, Theme theme, int teams, int teamSize, boolean rush) {
+        public String label() {
+            return name + (rush ? " <acc>[Rush]" : "");
+        }
+    }
 
     final CookiesPlugin plugin;
     final World world;
@@ -91,6 +95,14 @@ public final class Game {
     final Map<UUID, Long> pingCooldown = new HashMap<>();
     final RoundFeatures features = new RoundFeatures(this);
     private boolean leaveGrace;
+    // Kartenabstimmung
+    final Map<UUID, String> votes = new HashMap<>();
+    boolean votingDone;
+    String forcedVariant;
+    Game switchTarget;          // neue Runde, in die nach der Abstimmung umgezogen wird
+    Game switchFrom;            // (in der neuen Runde) Herkunft
+    boolean paused;
+    private int replayTicks;
     private int countdown;
     private int seconds;
     private int ticks;
@@ -180,6 +192,141 @@ public final class Game {
             if (p != null && plugin.games().get(p) == null) join(p);
         }
         pending.clear();
+        if (switchFrom != null) {
+            Game from = switchFrom;
+            switchFrom = null;
+            from.transferTo(this);
+        }
+    }
+
+    // ── Keks-Rush ────────────────────────────────────────────────────
+
+    public boolean rush() {
+        return variant.rush();
+    }
+
+    int timeLimitSeconds() {
+        return (rush() ? plugin.getConfig().getInt("rush.time-limit-minutes", 15) : plugin.getConfig().getInt("time-limit-minutes", 30)) * 60;
+    }
+
+    // ── Kartenabstimmung ─────────────────────────────────────────────
+
+    public void vote(Player p, Variant v) {
+        if (votingDone || (state != State.WAITING && state != State.COUNTDOWN)) {
+            Msg.send(p, "<mut>Die Abstimmung ist schon vorbei.");
+            return;
+        }
+        votes.put(p.getUniqueId(), v.name());
+        Msg.send(p, "<mut>Deine Stimme: <acc>" + Msg.esc(v.name()));
+    }
+
+    public int votesFor(Variant v) {
+        int n = 0;
+        for (String s : votes.values()) if (s.equals(v.name())) n++;
+        return n;
+    }
+
+    private void resolveVote() {
+        votingDone = true;
+        List<Variant> all = plugin.games().variants();
+        Variant best = variant;
+        if (forcedVariant != null) {
+            for (Variant v : all) if (v.name().equalsIgnoreCase(forcedVariant)) best = v;
+        } else {
+            int bestVotes = votesFor(variant);
+            for (Variant v : all) {
+                int n = votesFor(v);
+                if (n > bestVotes) {
+                    best = v;
+                    bestVotes = n;
+                }
+            }
+        }
+        if (best.name().equals(variant.name())) {
+            broadcast("<mut>Gespielt wird: <acc><bold>" + Msg.esc(variant.name()) + "</bold> <dim>(" + variant.theme().displayName() + ", "
+                    + variant.teams() + "×" + variant.teamSize() + (rush() ? ", Rush" : "") + ")");
+            return;
+        }
+        broadcast("<acc><bold>" + Msg.esc(best.name()) + "</bold> <mut>gewinnt die Abstimmung – die Map wird generiert …");
+        switchTarget = plugin.games().createFor(best);
+        switchTarget.switchFrom = this;
+    }
+
+    /** Alle Wartenden in die neue (abgestimmte) Runde umziehen. */
+    void transferTo(Game ng) {
+        if (destroyed) return;
+        int left = Math.max(countdown, 10);
+        for (Player p : players()) {
+            TeamColor c = chosen.get(p.getUniqueId());
+            StartKit k = kits.get(p.getUniqueId());
+            leaveGrace = true;
+            try {
+                leave(p, false);
+            } finally {
+                leaveGrace = false;
+            }
+            ng.join(p);
+            if (c != null && ng.teams.containsKey(c)) ng.chosen.put(p.getUniqueId(), c);
+            if (k != null) ng.kits.put(p.getUniqueId(), k);
+            if (ng.contains(p)) ng.lobbyItems(p);
+        }
+        ng.votingDone = true;
+        ng.forced = forced;
+        ng.state = State.COUNTDOWN;
+        ng.countdown = left;
+        plugin.games().replaced(this, ng);
+    }
+
+    // ── Admin ────────────────────────────────────────────────────────
+
+    public void forceVariant(String name) {
+        forcedVariant = name;
+        if (votingDone) return;
+        broadcast("<acc>Map festgelegt: <txt>" + Msg.esc(name));
+    }
+
+    public boolean togglePause() {
+        paused = !paused;
+        broadcast(paused ? "<bad><bold>Runde pausiert.</bold>" : "<ok><bold>Weiter geht's!</bold>");
+        return paused;
+    }
+
+    public void setTeam(Player p, TeamColor c) {
+        if (!teams.containsKey(c)) return;
+        if (state == State.WAITING || state == State.COUNTDOWN) {
+            chosen.put(p.getUniqueId(), c);
+            lobbyItems(p);
+            Msg.send(p, "<mut>Ein Admin hat dich in Team " + c.colored() + " <mut>gesetzt.");
+            return;
+        }
+        if (state != State.RUNNING) return;
+        TeamState old = team(p);
+        if (old != null) {
+            old.members.remove(p.getUniqueId());
+            p.hideBossBar(old.bar);
+            org.bukkit.scoreboard.Team st = board.getTeam(old.color.name());
+            if (st != null) st.removeEntry(p.getName());
+        }
+        if (spectators.remove(p.getUniqueId())) unSpectate(p);
+        TeamState t = teams.get(c);
+        assign(p, t);
+        respawning.remove(p.getUniqueId());
+        spawn(p, t);
+        p.showBossBar(t.bar);
+        broadcast(t.color.tag() + Msg.esc(p.getName()) + " <mut>wechselt zu Team " + t.color.colored());
+    }
+
+    public List<String> debug() {
+        List<String> l = new ArrayList<>();
+        l.add("<mut>Welt <txt>" + world.getName() + " <dim>| <mut>Status <txt>" + state + (paused ? " <bad>(pausiert)" : "") + " <dim>| <mut>bereit <txt>" + ready);
+        l.add("<mut>Variante <txt>" + Msg.esc(variant.name()) + " <dim>| <mut>Zeit <txt>" + seconds + " s <dim>| <mut>Countdown <txt>" + countdown);
+        l.add("<mut>Spieler <txt>" + players().size() + " <dim>| <mut>Zuschauer <txt>" + spectators.size() + " <dim>| <mut>Rejoin-Plätze <txt>" + rejoinTeam.size());
+        l.add("<mut>Entities <txt>" + world.getEntities().size() + " <dim>| <mut>Chunks <txt>" + world.getLoadedChunks().length
+                + " <dim>| <mut>MSPT <txt>" + String.format(java.util.Locale.ROOT, "%.1f", Bukkit.getAverageTickTime()));
+        for (TeamState t : teams.values())
+            l.add("  " + t.color.colored() + " <txt>" + t.percent() + "% <dim>| <mut>Queue " + t.queue + " | Konto " + t.account
+                    + " | Maschinen " + t.machines.size() + " | Fallen " + t.traps.size() + " | Spieler " + t.members.size());
+        return l;
     }
 
     public Location lobbyLocation() {
@@ -516,7 +663,10 @@ public final class Game {
         inv.setItem(2, Items.tagged(k == null ? Material.CHEST : k.icon(), 1, "kit", "<acc><bold>Start-Kit",
                 "<mut>Aktuell: <txt>" + (k == null ? "keins" : k.displayName())));
         inv.setItem(4, Items.tagged(Material.BOOK, 1, "howto", "<acc><bold>So geht Cookies", "<mut>Rechtsklick: Regeln"));
-        inv.setItem(6, Items.tagged(Material.PLAYER_HEAD, 1, "mystats", "<info><bold>Deine Statistiken"));
+        inv.setItem(6, Items.tagged(Material.PLAYER_HEAD, 1, "mystats", "<info><bold>Statistiken & Rang"));
+        if (!votingDone) inv.setItem(1, Items.tagged(Material.FILLED_MAP, 1, "vote", "<acc><bold>Map-Abstimmung",
+                "<mut>Landschaft, Teamgröße & Modus wählen"));
+        inv.setItem(5, Items.tagged(Material.EMERALD, 1, "cosmetics", "<ok><bold>Kosmetik-Shop", "<mut>Kill-Effekte, Spuren, Siegestänze"));
         inv.setItem(8, Items.tagged(Material.RED_BED, 1, "leave", "<bad><bold>Verlassen"));
     }
 
@@ -560,6 +710,16 @@ public final class Game {
 
     private void tick() {
         ticks++;
+        if (paused) {
+            if (ticks % 20 == 0) {
+                actionbarAll("<bad><bold>Pausiert</bold> <mut>– ein Admin hat die Runde angehalten");
+                updateBoard();
+            }
+            return;
+        }
+        if (state == State.RUNNING && ticks % 4 == 0 && plugin.getConfig().getBoolean("cosmetics.trails", true)) {
+            for (Player p : players()) if (team(p) != null && !respawning.contains(p.getUniqueId()) && p.getVelocity().lengthSquared() > 0.005) Cosmetic.playTrail(plugin, p);
+        }
         if (state == State.RUNNING) {
             for (TeamState t : teams.values()) {
                 tickBuilder(t);
@@ -598,6 +758,11 @@ public final class Game {
             return;
         }
         if (playerCount() >= maxPlayers()) countdown = Math.min(countdown, plugin.getConfig().getInt("countdown.full", 10));
+        if (!votingDone && countdown <= plugin.getConfig().getInt("voting.end-at", 20)) resolveVote();
+        if (switchTarget != null && countdown <= 5) {
+            actionbarAll("<mut>Die gewählte Map wird generiert …");
+            return;   // warten, bis die neue Map fertig ist
+        }
         countdown--;
         if (countdown <= 0) {
             start();
@@ -628,8 +793,21 @@ public final class Game {
         }
         for (Player p : all) {
             if (playerTeam.containsKey(p.getUniqueId())) continue;
-            TeamState smallest = teams.values().stream().min(Comparator.comparingInt(t -> t.members.size())).orElseThrow();
-            assign(p, smallest);
+            // Party-Teams: Mitglieder derselben Proxy-Party zusammen, solange Platz ist
+            TeamState target = null;
+            String party = plugin.getConfig().getBoolean("party-teams.enabled", true) ? plugin.lobbyDb().party(p.getUniqueId()) : null;
+            if (party != null) {
+                for (Player o : all) {
+                    if (o.equals(p) || !party.equals(plugin.lobbyDb().party(o.getUniqueId()))) continue;
+                    TeamState ot = team(o);
+                    if (ot != null && ot.members.size() < variant.teamSize()) {
+                        target = ot;
+                        break;
+                    }
+                }
+            }
+            if (target == null) target = teams.values().stream().min(Comparator.comparingInt(t -> t.members.size())).orElseThrow();
+            assign(p, target);
         }
         MapGenerator.removeLobby(world);
         for (Player p : all) {
@@ -642,6 +820,8 @@ public final class Game {
             p.showBossBar(t.bar);
             plugin.stats().add(p.getUniqueId(), p.getName(), "games", 1);
             plugin.levels().xp(p, 10);
+            plugin.ranked().check(p);
+            plugin.coins().earn(p, plugin.getConfig().getLong("coins.game", 10));
         }
         features.start();
         Bukkit.getScheduler().runTaskLater(plugin, () -> {
@@ -697,7 +877,7 @@ public final class Game {
         boolean hasPick = false;
         for (ItemStack it : inv.getStorageContents()) if (it != null && it.getType().name().endsWith("_PICKAXE")) hasPick = true;
         if (!hasPick) inv.addItem(Items.kit(pick, "<txt>Spitzhacke"));
-        inv.setItem(8, Items.tagged(Material.NETHER_STAR, 1, "menu", "<acc><bold>Fortschritte & Info", "<mut>Rechtsklick"));
+        inv.setItem(8, Items.model(Items.tagged(Material.NETHER_STAR, 1, "menu", "<acc><bold>Fortschritte & Info", "<mut>Rechtsklick"), "golden_cookie"));
         if (!hasTagged(p, "tracker"))
             inv.setItem(7, Items.tagged(Material.COMPASS, 1, "tracker", "<info><bold>Team-Kompass",
                     "<mut>Zeigt auf den nächsten Gegner", "<mut>Rechtsklick: <txt>Ping <mut>an dein Team (Blickpunkt)"));
@@ -758,13 +938,13 @@ public final class Game {
 
     private void tickRunning() {
         seconds++;
-        int limit = plugin.getConfig().getInt("time-limit-minutes", 30) * 60;
+        int limit = timeLimitSeconds();
         tickSpawners();
         int cap = plugin.getConfig().getInt("machines.storage", 96);
         features.second();
         if (state != State.RUNNING) return;
         for (TeamState t : teams.values()) {
-            double speed = (1 + 0.25 * t.level(Upgrade.MACHINE_SPEED)) * features.machineBoost;
+            double speed = (1 + 0.25 * t.level(Upgrade.MACHINE_SPEED)) * features.machineBoost * (rush() ? 2 : 1);
             for (Machine m : t.machines) m.tickSecond(speed, cap);
             if (seconds % 60 == 0 && t.level(Upgrade.INTEREST) > 0 && t.account > 0) {
                 int gain = Math.min(16, Math.max(1, t.account * 3 / 100));
@@ -803,7 +983,7 @@ public final class Game {
     /** Kekse fallen von selbst auf die Goldblöcke – Mitte am meisten, Lichtungen am wenigsten. */
     private void tickSpawners() {
         if (spawnerKey == null) spawnerKey = new org.bukkit.NamespacedKey(plugin, "spawner");
-        int speed = features.spawnerBoost;
+        int speed = features.spawnerBoost * (rush() ? 2 : 1);
         boolean centerDone = false;
         for (int[] gp : layout.gold) {
             double r = Math.sqrt((double) gp[0] * gp[0] + (double) gp[2] * gp[2]);
@@ -915,10 +1095,12 @@ public final class Game {
         };
         if (++t.builderTicks < interval) return;
         t.builderTicks = 0;
-        for (int[] c : t.base.cubeCells) {
+        for (int i = 0; i < t.base.cubeCells.size(); i++) {
+            int[] c = t.base.cubeCells.get(i);
             Block b = world.getBlockAt(c[0], c[1], c[2]);
             if (b.getType() == Items.COOKIE_BLOCK) continue;
             b.setType(Items.COOKIE_BLOCK, false);
+            t.history.add(new int[]{seconds, i, 1});
             t.queue--;
             t.filled++;
             world.spawnParticle(Particle.ITEM, b.getLocation().add(0.5, 0.5, 0.5), 6, 0.3, 0.3, 0.3, 0.05, new ItemStack(Material.COOKIE));
@@ -945,7 +1127,8 @@ public final class Game {
 
     /** Bäcker: Kekse für n Cube-Blöcke bezahlen. */
     int costPerBlock(TeamState t) {
-        return Math.max(1, plugin.getConfig().getInt("cube.cost-per-block", 4) - t.level(Upgrade.DISCOUNT) - features.cubeDiscount);
+        int base = rush() ? plugin.getConfig().getInt("rush.cost-per-block", 2) : plugin.getConfig().getInt("cube.cost-per-block", 4);
+        return Math.max(1, base - t.level(Upgrade.DISCOUNT) - features.cubeDiscount);
     }
 
     /** Wie viele Blöcke noch sinnvoll sind (Cube-Platz minus Warteschlange). */
@@ -1009,6 +1192,8 @@ public final class Game {
             if (voidDeath && blocks > 0) Items.give(killer, Items.cookieBlock(blocks));
             earned(killer, reward);
             killer.playSound(killer.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 1f, 1.2f);
+            Cosmetic.playKill(plugin, killer, deathLoc);
+            plugin.coins().earn(killer, plugin.getConfig().getLong("coins.kill", 2));
             int[] ks = roundStats.get(killer.getUniqueId());
             if (ks != null) ks[0]++;
             plugin.stats().add(killer.getUniqueId(), killer.getName(), "kills", 1);
@@ -1077,10 +1262,77 @@ public final class Game {
                 p.setFlying(true);
             }
         }
+        // Ranked: Platzierung nach Cube-Füllstand (Sieger immer Platz 1)
+        List<TeamState> order = new ArrayList<>(teams.values());
+        order.sort(Comparator.comparingInt((TeamState t) -> t == win ? Integer.MIN_VALUE : -t.filled));
+        List<List<Player>> placement = new ArrayList<>();
+        for (TeamState t : order) placement.add(members(t));
+        Map<UUID, Integer> elo = plugin.ranked().apply(placement);
+        for (Player p : players()) {
+            Integer d = elo.get(p.getUniqueId());
+            if (d != null) Msg.send(p, "<mut>Elo: <txt>" + plugin.ranked().elo(p.getUniqueId()) + " <dim>(" + (d >= 0 ? "<ok>+" : "<bad>") + d + "<dim>) "
+                    + de.crafterteam.cookies.stats.Ranked.tier(plugin.ranked().elo(p.getUniqueId())).colored());
+            if (win != null && team(p) == win) {
+                plugin.coins().earn(p, plugin.getConfig().getLong("coins.win", 50));
+                Cosmetic.playWin(plugin, p);
+            }
+        }
         summary();
         if (win != null) celebrate(win);
         plugin.stats().save();
-        Bukkit.getScheduler().runTaskLater(plugin, () -> plugin.games().finished(this), plugin.getConfig().getInt("end-seconds", 12) * 20L);
+        int replay = win != null ? startReplay(win) : 0;
+        Bukkit.getScheduler().runTaskLater(plugin, () -> plugin.games().finished(this), plugin.getConfig().getInt("end-seconds", 12) * 20L + replay);
+    }
+
+    // ── Sieg-Replay ──────────────────────────────────────────────────
+
+    /** Kamerafahrt um den Sieger-Cube, der sich im Zeitraffer füllt. Gibt die Dauer in Ticks zurück. */
+    private int startReplay(TeamState t) {
+        if (!plugin.getConfig().getBoolean("replay.enabled", true) || t.history.isEmpty()) return 0;
+        int dur = plugin.getConfig().getInt("replay.seconds", 8) * 20;
+        int delay = 60;   // erst Titel zeigen
+        List<int[]> events = new ArrayList<>(t.history);
+        int maxT = Math.max(1, events.getLast()[0]);
+        int[] mid = t.base.cubeCells.get(t.base.cubeCells.size() / 2);
+        Location center = new Location(world, mid[0] + 0.5, mid[1], mid[2] + 0.5);
+        Map<UUID, GameMode> modes = new HashMap<>();
+        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            if (destroyed) return;
+            broadcast("<acc><bold>Replay:</bold> <mut>So hat " + t.color.colored() + " <mut>den Cube gefüllt …");
+            for (int[] c : t.base.cubeCells) world.getBlockAt(c[0], c[1], c[2]).setType(Material.AIR, false);
+            for (Player p : players()) {
+                modes.put(p.getUniqueId(), p.getGameMode());
+                p.setGameMode(GameMode.SPECTATOR);
+            }
+        }, delay);
+        int[] idx = {0};
+        for (int tk = 0; tk <= dur; tk++) {
+            int tick = tk;
+            Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                if (destroyed) return;
+                double until = maxT * (tick / (double) dur);
+                while (idx[0] < events.size() && events.get(idx[0])[0] <= until) {
+                    int[] ev = events.get(idx[0]++);
+                    int[] c = t.base.cubeCells.get(ev[1]);
+                    world.getBlockAt(c[0], c[1], c[2]).setType(ev[2] > 0 ? Items.COOKIE_BLOCK : Material.AIR, false);
+                    if (ev[2] > 0 && tick % 2 == 0) world.playSound(center, Sound.BLOCK_MUD_BRICKS_PLACE, 0.4f, 1.5f);
+                }
+                double a = tick / (double) dur * Math.PI * 2;
+                Location cam = center.clone().add(Math.cos(a) * 11, 6, Math.sin(a) * 11);
+                cam.setDirection(center.clone().add(0, 2, 0).toVector().subtract(cam.toVector()));
+                for (Player p : players()) p.teleport(cam);
+            }, delay + 1L + tk);
+        }
+        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            if (destroyed) return;
+            for (Player p : players()) {
+                GameMode m = modes.get(p.getUniqueId());
+                p.setGameMode(m == null || m == GameMode.SPECTATOR ? GameMode.ADVENTURE : m);
+                p.setAllowFlight(true);
+                p.setFlying(true);
+            }
+        }, delay + dur + 5L);
+        return delay + dur + 20;
     }
 
     private void summary() {
@@ -1170,8 +1422,7 @@ public final class Game {
             case WAITING -> lines.add("<mut>Warte auf Spieler <txt>" + playerCount() + "/" + maxPlayers());
             case COUNTDOWN -> lines.add("<mut>Start in <acc><bold>" + countdown + " s");
             case RUNNING, ENDING -> {
-                int limit = plugin.getConfig().getInt("time-limit-minutes", 30) * 60;
-                int left = Math.max(0, limit - seconds);
+                int left = Math.max(0, timeLimitSeconds() - seconds);
                 lines.add("<mut>Restzeit <txt><bold>" + String.format("%02d:%02d", left / 60, left % 60));
                 lines.add("  ");
                 teams.values().stream().sorted(Comparator.comparingInt((TeamState t) -> -t.filled)).forEach(t ->

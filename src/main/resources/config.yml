@@ -14,6 +14,15 @@ lobbysystem:
   game-id: cookies
   # Lobby-XP = Cookies-XP × Faktor
   xp-factor: 0.5
+  # Optional: direkte Verbindung zur LobbySystem-Datenbank → Party-Teams (BungeeSystem) & gemeinsame Coins für den Kosmetik-Shop
+  mysql:
+    enabled: false
+    host: localhost
+    port: 3306
+    database: lobby
+    user: root
+    password: ''
+    properties: 'useSSL=false&allowPublicKeyRetrieval=true&characterEncoding=utf8'
   coins:
     game: 10   # pro gespielter Runde
     win: 50    # pro Sieg
@@ -27,6 +36,8 @@ maps:
   - {name: 'Kirschblütental 4x2', theme: candy, teams: 4, team-size: 2}
   - {name: 'Lebkuchendorf 2x4', theme: winter, teams: 2, team-size: 4}
   - {name: 'Keks-Chaos 8x1', theme: baeckerei, teams: 8, team-size: 1}
+  - {name: 'Keks-Rush 4x1', theme: candy, teams: 4, team-size: 1, mode: rush}
+  - {name: 'Winter-Rush 2x2', theme: winter, teams: 2, team-size: 2, mode: rush}
 
 players:
   min: 2
@@ -102,3 +113,55 @@ comeback:
   enabled: true
   behind: 40              # liegt ein Team so viele %-Punkte zurück …
   cookies: 3              # … bekommt es alle 10 s so viele Kekse aufs Konto
+
+# Map-Abstimmung in der Lobby (Variante aus 'maps'): endet bei so vielen Sekunden Countdown
+voting:
+  end-at: 20
+
+# Keks-Rush (Varianten mit mode: rush): kurz & schnell
+rush:
+  time-limit-minutes: 15
+  cost-per-block: 2       # Quellen, Maschinen, Events & Boss laufen doppelt so schnell
+
+# Party-Teams: Mitglieder derselben Proxy-Party landen zusammen (braucht lobbysystem.mysql)
+party-teams:
+  enabled: true
+
+# Ranked (Elo) & monatliche Saisons
+ranked:
+  enabled: true
+  k-factor: 32
+  reset-factor: 0.5       # Saisonwechsel: Elo rückt um diesen Faktor Richtung 1000
+  season-rewards:         # Coins nach höchstem Rang der Saison
+    bronze: 50
+    silber: 100
+    gold: 200
+    platin: 350
+    diamant: 500
+    meister: 750
+    champion: 1000
+
+# Coins (Kosmetik-Shop). Mit lobbysystem.mysql = gemeinsames Lobby-Guthaben, sonst eigene Cookies-Coins
+coins:
+  game: 10
+  win: 50
+  kill: 2
+cosmetics:
+  trails: true
+
+# Sieg-Replay: Kamerafahrt um den Sieger-Cube im Zeitraffer
+replay:
+  enabled: true
+  seconds: 8
+
+# Eigenes Resourcepack (Keks-Texturen, Keksblöcke, Maschinen-Icons)
+resource-pack:
+  enabled: true
+  required: true          # Pflicht (sonst ohne eigene Item-Icons, nur Keks/Keksblock-Texturen)
+  prompt: '<acc>Cookies-Texturen <mut>– Kekse, Keksblöcke & Maschinen sehen damit richtig lecker aus!'
+  url: ''                 # eigene URL (z. B. mc-packs.net); leer = eingebauter Webserver
+  sha1: ''
+  host:
+    enabled: true
+    port: 8166            # dieser Port muss von außen erreichbar sein
+    public-address: ''    # IP oder Domain des Servers (Pflicht für den eingebauten Webserver)

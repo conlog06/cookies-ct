@@ -36,6 +36,7 @@ public final class TeamState {
     long shieldReadyAt;                           // Schild-Cooldown
     boolean bounty;                               // Kopfgeld (führendes Team)
     int comebackTicks;
+    final List<int[]> history = new ArrayList<>();   // {Sekunde, Zelle, +1/-1} fürs Sieg-Replay
 
     TeamState(TeamColor color, MapGenerator.Base base) {
         this.color = color;

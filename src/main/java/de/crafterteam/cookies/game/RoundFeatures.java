@@ -75,7 +75,7 @@ final class RoundFeatures {
     }
 
     void start() {
-        nextEvent = cfg().getInt("events.first-seconds", 180);
+        nextEvent = cfg().getInt("events.first-seconds", 180) / (g.rush() ? 2 : 1);
     }
 
     void stop() {
@@ -115,7 +115,7 @@ final class RoundFeatures {
             return;
         }
         if (g.secondsPlayed() < nextEvent) return;
-        nextEvent = g.secondsPlayed() + cfg().getInt("events.interval-seconds", 240);
+        nextEvent = g.secondsPlayed() + cfg().getInt("events.interval-seconds", 240) / (g.rush() ? 2 : 1);
         Event[] all = Event.values();
         startEvent(all[ThreadLocalRandom.current().nextInt(all.length)]);
     }
@@ -193,7 +193,7 @@ final class RoundFeatures {
 
     private void tickBoss() {
         if (!cfg().getBoolean("boss.enabled", true)) return;
-        if (!bossSpawned && g.secondsPlayed() >= cfg().getInt("boss.minute", 8) * 60) spawnBoss();
+        if (!bossSpawned && g.secondsPlayed() >= cfg().getInt("boss.minute", 8) * 60 / (g.rush() ? 2 : 1)) spawnBoss();
         if (boss == null) return;
         if (boss.isDead()) {
             boss = null;

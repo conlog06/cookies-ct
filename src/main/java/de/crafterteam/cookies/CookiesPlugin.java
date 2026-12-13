@@ -24,6 +24,10 @@ public final class CookiesPlugin extends JavaPlugin implements Listener {
     private GameManager games;
     private Stats stats;
     private de.crafterteam.cookies.stats.Levels levels;
+    private final de.crafterteam.cookies.net.LobbyDb lobbyDb = new de.crafterteam.cookies.net.LobbyDb(this);
+    private de.crafterteam.cookies.stats.Coins coins;
+    private de.crafterteam.cookies.stats.Ranked ranked;
+    private de.crafterteam.cookies.net.ResourcePack resourcePack;
     private final de.crafterteam.cookies.net.LobbyBridge lobbyBridge = new de.crafterteam.cookies.net.LobbyBridge(this);
 
     @Override
@@ -35,6 +39,19 @@ public final class CookiesPlugin extends JavaPlugin implements Listener {
         stats = new Stats(this);
         stats.load();
         levels = new de.crafterteam.cookies.stats.Levels(this);
+        coins = new de.crafterteam.cookies.stats.Coins(this);
+        ranked = new de.crafterteam.cookies.stats.Ranked(this);
+        lobbyDb.start();
+        resourcePack = new de.crafterteam.cookies.net.ResourcePack(this);
+        resourcePack.start();
+        // Party-Zugehörigkeit der Wartenden regelmäßig auffrischen
+        Bukkit.getScheduler().runTaskTimer(this, () -> {
+            java.util.List<java.util.UUID> ids = new java.util.ArrayList<>();
+            for (de.crafterteam.cookies.game.Game g : games == null ? java.util.List.<de.crafterteam.cookies.game.Game>of() : games.all())
+                if (g.state() == de.crafterteam.cookies.game.Game.State.WAITING || g.state() == de.crafterteam.cookies.game.Game.State.COUNTDOWN)
+                    for (Player p : g.players()) ids.add(p.getUniqueId());
+            lobbyDb.refreshParties(ids);
+        }, 100L, 100L);
         games = new GameManager(this);
         games.cleanupLeftovers();
         getServer().getPluginManager().registerEvents(new GameListener(this), this);
@@ -68,16 +85,23 @@ public final class CookiesPlugin extends JavaPlugin implements Listener {
     public void onDisable() {
         if (games != null) games.shutdownAll();
         if (stats != null) stats.save();
+        lobbyDb.stop();
+        if (resourcePack != null) resourcePack.stop();
     }
 
     public GameManager games() { return games; }
     public Stats stats() { return stats; }
     public de.crafterteam.cookies.stats.Levels levels() { return levels; }
+    public de.crafterteam.cookies.net.LobbyDb lobbyDb() { return lobbyDb; }
+    public de.crafterteam.cookies.stats.Coins coins() { return coins; }
+    public de.crafterteam.cookies.stats.Ranked ranked() { return ranked; }
+    public de.crafterteam.cookies.net.ResourcePack resourcePack() { return resourcePack; }
     public de.crafterteam.cookies.net.LobbyBridge lobbyBridge() { return lobbyBridge; }
 
     @EventHandler
     public void onJoin(PlayerJoinEvent e) {
         Player p = e.getPlayer();
+        resourcePack.send(p);
         if (!getConfig().getBoolean("auto-join", true)) {
             Bukkit.getScheduler().runTaskLater(this, () -> {
                 if (p.isOnline() && games.get(p) == null) games.tryRejoin(p);

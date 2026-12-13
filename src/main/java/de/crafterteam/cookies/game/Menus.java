@@ -95,8 +95,14 @@ public final class Menus {
             case SPEZIAL -> {
                 l.add(new Offer(Material.GOLDEN_APPLE, 1, "Goldapfel", 12, "", (gm, pl) -> Items.give(pl, new ItemStack(Material.GOLDEN_APPLE))));
                 l.add(new Offer(Material.ENDER_PEARL, 1, "Enderperle", 64, "", (gm, pl) -> Items.give(pl, new ItemStack(Material.ENDER_PEARL))));
-                l.add(new Offer(Material.FIRE_CHARGE, 1, "Feuerball", 24, "Rechtsklick: werfen", (gm, pl) ->
-                        Items.give(pl, Items.tagged(Material.FIRE_CHARGE, 1, "fireball", "<pri><bold>Feuerball", "<mut>Rechtsklick: werfen"))));
+                l.add(new Offer(Material.FIRE_CHARGE, 1, "Keks-Bombe", 24, "Rechtsklick: werfen (Feuerball)", (gm, pl) ->
+                        Items.give(pl, Items.model(Items.tagged(Material.FIRE_CHARGE, 1, "fireball", "<pri><bold>Keks-Bombe", "<mut>Rechtsklick: werfen"), "cookie_bomb"))));
+                l.add(new Offer(Material.EGG, 1, "Brücken-Ei", 40, "Wurf legt eine Brücke aus Teamwolle", (gm, pl) ->
+                        Items.give(pl, Items.model(Items.tagged(Material.EGG, 1, "bridge_egg", "<acc><bold>Brücken-Ei", "<mut>Werfen: baut eine Wollbrücke"), "bridge_egg"))));
+                l.add(new Offer(Material.BLAZE_ROD, 1, "Rettungsplattform", 40, "Rechtsklick: Schleim-Plattform unter dir (10 s)", (gm, pl) ->
+                        Items.give(pl, Items.model(Items.tagged(Material.BLAZE_ROD, 1, "rescue", "<ok><bold>Rettungsplattform", "<mut>Rechtsklick: Plattform unter dir"), "rescue_platform"))));
+                l.add(new Offer(Material.SPYGLASS, 1, "Spion-Fernrohr", 32, "Rechtsklick: Konto, Cube & Maschinen aller Teams", (gm, pl) ->
+                        Items.give(pl, Items.kit(Material.SPYGLASS, "<info><bold>Spion-Fernrohr"))));
                 l.add(new Offer(Material.TNT, 1, "TNT", 32, "Zündet beim Setzen", (gm, pl) -> Items.give(pl, new ItemStack(Material.TNT))));
                 l.add(new Offer(Material.MILK_BUCKET, 1, "Milch", 8, "Entfernt Effekte", (gm, pl) -> Items.give(pl, new ItemStack(Material.MILK_BUCKET))));
             }
@@ -112,10 +118,17 @@ public final class Menus {
     }
 
     static ItemStack machineItem(MachineType m) {
-        return Items.tagged(m.icon(), 1, "machine:" + m.name(), "<acc><bold>" + m.displayName(),
+        String model = switch (m) {
+            case PFLANZE -> "machine_plant";
+            case OFEN -> "machine_oven";
+            case FABRIK -> "machine_factory";
+            case BOHRER -> "machine_drill";
+            case SCHREIN -> "machine_shrine";
+        };
+        return Items.model(Items.tagged(m.icon(), 1, "machine:" + m.name(), "<acc><bold>" + m.displayName(),
                 "<mut>Produziert <txt>" + m.amount() + " <mut>Keks" + (m.amount() > 1 ? "e" : "") + " alle " + m.interval() + " s",
                 "<mut>Rechtsklick auf freien Boden nahe deiner Basis (3×3)",
-                "<dim>Gegner können ausrauben – nicht zerstören");
+                "<dim>Gegner können ausrauben – nicht zerstören"), model);
     }
 
     private static Offer sword(Material m, String name, int price) {
@@ -524,6 +537,116 @@ public final class Menus {
             g.teamMessage(m.owner, "<acc>" + Msg.esc(p.getName()) + " <mut>baut die " + m.type.displayName() + " auf <txt>Stufe " + m.level + " <mut>aus.");
             machine(g, p, m);
         });
+        gui.open(viewer);
+    }
+
+    // ── Kartenabstimmung ─────────────────────────────────────────────
+
+    public static void vote(Game g, Player viewer) {
+        List<Game.Variant> all = g.plugin.games().variants();
+        Gui gui = new Gui(all.size() > 7 ? 5 : 4, "<dim>» <acc>Map-Abstimmung").frame();
+        int slot = 10;
+        String mine = g.votes.get(viewer.getUniqueId());
+        for (Game.Variant v : all) {
+            if (slot > 34) break;
+            if (slot % 9 == 8) slot += 2;
+            boolean chosen = v.name().equals(mine);
+            Material icon = switch (v.theme()) {
+                case CANDY -> Material.CHERRY_SAPLING;
+                case WINTER -> Material.SNOW_BLOCK;
+                default -> Material.GRASS_BLOCK;
+            };
+            int votes = g.votesFor(v);
+            ItemStack it = Gui.item(new ItemStack(icon, Math.max(1, Math.min(64, votes))), (chosen ? "<ok><bold>✔ " : "<acc><bold>") + v.label(),
+                    "<mut>Landschaft: <txt>" + v.theme().displayName(),
+                    "<mut>Teams: <txt>" + v.teams() + " × " + v.teamSize() + " Spieler",
+                    v.rush() ? "<acc>Keks-Rush: 15 Min., alles doppelt so schnell" : "<mut>Modus: <txt>Klassisch",
+                    "", "<mut>Stimmen: <acc>" + votes, chosen ? "<ok>Deine Stimme" : "<acc>» Abstimmen");
+            gui.set(slot++, chosen ? Gui.glow(it) : it, p -> {
+                g.vote(p, v);
+                vote(g, p);
+            });
+        }
+        gui.open(viewer);
+    }
+
+    // ── Kosmetik-Shop ────────────────────────────────────────────────
+
+    public static void cosmetics(de.crafterteam.cookies.CookiesPlugin plugin, Player viewer, Cosmetic.Category cat) {
+        plugin.coins().balance(viewer, bal -> {
+            if (!viewer.isOnline()) return;
+            Gui gui = new Gui(5, "<dim>» <ok>Kosmetik <dim>· <txt>" + cat.name).frame();
+            int i = 1;
+            for (Cosmetic.Category c : Cosmetic.Category.values()) {
+                ItemStack it = Gui.item(c.icon, (c == cat ? "<ok><bold>" : "<mut>") + c.name);
+                gui.set(2 + (i++ - 1) * 2, c == cat ? Gui.glow(it) : it, p -> cosmetics(plugin, p, c));
+            }
+            Cosmetic sel = Cosmetic.selected(plugin, viewer, cat);
+            int slot = 19;
+            for (Cosmetic c : Cosmetic.values()) {
+                if (c.category != cat) continue;
+                boolean owned = c.owned(plugin, viewer);
+                boolean active = c == sel;
+                ItemStack it = Gui.item(c.icon, (active ? "<ok><bold>✔ " : owned ? "<txt><bold>" : "<acc><bold>") + c.displayName,
+                        owned ? (active ? "<ok>Ausgewählt <dim>(Klick: ablegen)" : "<mut>Gekauft <dim>– Klick: auswählen")
+                                : "<mut>Preis: <acc>" + c.price + " Coins", owned ? "" : bal >= c.price ? "<ok>» Klick: kaufen" : "<bad>Zu wenig Coins");
+                gui.set(slot++, active ? Gui.glow(it) : it, p -> {
+                    if (c.owned(plugin, p)) {
+                        Cosmetic.select(plugin, p, cat, c == Cosmetic.selected(plugin, p, cat) ? null : c);
+                        cosmetics(plugin, p, cat);
+                        return;
+                    }
+                    plugin.coins().spend(p, c.price, ok -> {
+                        if (!p.isOnline()) return;
+                        if (!ok) {
+                            Msg.send(p, "<bad>Nicht genug Coins.");
+                            return;
+                        }
+                        c.unlock(plugin, p);
+                        Cosmetic.select(plugin, p, cat, c);
+                        Msg.send(p, "<ok>Gekauft: <txt>" + c.displayName);
+                        p.playSound(p.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 0.7f, 1.4f);
+                        cosmetics(plugin, p, cat);
+                    });
+                });
+            }
+            gui.set(40, Gui.item(Material.SUNFLOWER, "<acc><bold>" + (bal < 0 ? "?" : bal) + " Coins",
+                    plugin.coins().shared() ? "<mut>Gemeinsames Lobby-Guthaben" : "<mut>Cookies-Coins (Runden, Siege, Kills)"), null);
+            gui.open(viewer);
+        });
+    }
+
+    // ── Ranked & Saison ──────────────────────────────────────────────
+
+    public static void ranked(de.crafterteam.cookies.CookiesPlugin plugin, Player viewer) {
+        plugin.ranked().check(viewer);
+        int elo = plugin.ranked().elo(viewer.getUniqueId());
+        de.crafterteam.cookies.stats.Ranked.Tier tier = de.crafterteam.cookies.stats.Ranked.tier(elo);
+        de.crafterteam.cookies.stats.Stats.Entry me = plugin.stats().get(viewer.getUniqueId());
+        int season = de.crafterteam.cookies.stats.Ranked.season();
+        Gui gui = new Gui(5, "<dim>» <acc>Ranked · Saison " + de.crafterteam.cookies.stats.Ranked.seasonName(season)).frame();
+        gui.set(4, Gui.item(Material.CLOCK, "<acc><bold>Saison " + de.crafterteam.cookies.stats.Ranked.seasonName(season),
+                "<mut>Endet in <txt>" + de.crafterteam.cookies.stats.Ranked.daysLeft() + " Tagen",
+                "<mut>Belohnung nach höchstem Rang,", "<mut>danach rückt die Elo halb zur 1000 zurück."), null);
+        gui.set(11, Gui.head(viewer, "<pri><bold>Dein Rang: " + tier.colored(), "<mut>Elo: <txt>" + elo,
+                "<mut>Saison-Hoch: <txt>" + (me == null ? elo : Math.max(elo, me.get("season_peak"))),
+                "<mut>Belohnung jetzt: <acc>" + plugin.getConfig().getInt("ranked.season-rewards." + tier.name().toLowerCase(), 0) + " Coins"), null);
+        if (me != null && me.get("season_last") > 0) {
+            gui.set(15, Gui.item(Material.BOOK, "<mut>Letzte Saison", "<txt>" + de.crafterteam.cookies.stats.Ranked.seasonName(me.get("season_last")),
+                    "<mut>Höchster Rang: " + de.crafterteam.cookies.stats.Ranked.tier(me.get("season_last_peak")).colored()), null);
+        }
+        List<de.crafterteam.cookies.stats.Stats.Entry> top = plugin.ranked().top(10);
+        int[] slots = {19, 20, 21, 22, 23, 24, 25, 28, 29, 30};
+        for (int i = 0; i < top.size() && i < slots.length; i++) {
+            de.crafterteam.cookies.stats.Stats.Entry e = top.get(i);
+            gui.set(slots[i], Gui.head(org.bukkit.Bukkit.getOfflinePlayer(e.id()), "<acc>#" + (i + 1) + " <txt>" + Msg.esc(e.name()),
+                    "<mut>Elo: <txt>" + e.get("elo"), de.crafterteam.cookies.stats.Ranked.tier(e.get("elo")).colored()), null);
+        }
+        List<String> rewards = new ArrayList<>();
+        for (de.crafterteam.cookies.stats.Ranked.Tier t : de.crafterteam.cookies.stats.Ranked.Tier.values())
+            rewards.add(t.colored() + " <dim>ab " + t.min + " <mut>→ <acc>" + plugin.getConfig().getInt("ranked.season-rewards." + t.name().toLowerCase(), 0) + " Coins");
+        gui.set(32, Gui.item(Material.GOLD_INGOT, "<acc><bold>Ränge & Belohnungen", rewards.toArray(String[]::new)), null);
+        gui.set(34, Gui.item(Material.PLAYER_HEAD, "<info><bold>Deine Statistiken"), p -> stats(plugin, p, p));
         gui.open(viewer);
     }
 }

@@ -48,12 +48,13 @@ public final class GameManager {
                 Theme theme = Theme.parse(String.valueOf(m.get("theme")));
                 int teams = Math.max(2, Math.min(8, Integer.parseInt(String.valueOf(m.get("teams")))));
                 int size = Math.max(1, Math.min(8, Integer.parseInt(String.valueOf(m.get("team-size")))));
-                out.add(new Game.Variant(name, theme, teams, size));
+                boolean rush = "rush".equalsIgnoreCase(String.valueOf(m.get("mode")));
+                out.add(new Game.Variant(name, theme, teams, size, rush));
             } catch (RuntimeException ignored) {
                 // fehlerhafter Eintrag
             }
         }
-        if (out.isEmpty()) out.add(new Game.Variant("Bäckerei 4x2", Theme.BAECKEREI, 4, 2));
+        if (out.isEmpty()) out.add(new Game.Variant("Sommerwiese 4x2", Theme.BAECKEREI, 4, 2, false));
         return out;
     }
 
@@ -74,6 +75,29 @@ public final class GameManager {
             plugin.getLogger().info("Neue Runde: " + current.variant.name() + " (" + (System.currentTimeMillis() - t) + " ms)");
         }
         return current;
+    }
+
+    /** Neue Runde für eine abgestimmte Variante (wird erst nach dem Umzug "current"). */
+    Game createFor(Game.Variant v) {
+        Game g = Game.create(plugin, nextId++, v);
+        games.add(g);
+        return g;
+    }
+
+    /** Abstimmung: alte Lobby durch die neue ersetzen. */
+    void replaced(Game old, Game ng) {
+        games.remove(old);
+        if (current == old) current = ng;
+        old.destroy();
+    }
+
+    public Game.Variant variant(String name) {
+        for (Game.Variant v : variants()) if (v.name().equalsIgnoreCase(name)) return v;
+        return null;
+    }
+
+    public List<Game> all() {
+        return new ArrayList<>(games);
     }
 
     public void join(Player p) {
