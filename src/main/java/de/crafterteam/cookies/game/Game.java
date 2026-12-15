@@ -306,6 +306,10 @@ public final class Game {
         return (rush() ? plugin.getConfig().getInt("rush.time-limit-minutes", 15) : plugin.getConfig().getInt("time-limit-minutes", 30)) * 60;
     }
 
+    int ticks() {
+        return ticks;
+    }
+
     public boolean duel() {
         return variant.mode() == Mode.DUEL;
     }
@@ -877,6 +881,7 @@ public final class Game {
                 for (Machine m : t.machines) m.tickBuild();
             }
             for (Bot b : new ArrayList<>(bots)) b.tick(ticks);
+            features.tickBossMove();
         }
         if (ticks % 20 != 0) return;
         if (state == State.WAITING || state == State.COUNTDOWN) {

@@ -92,7 +92,16 @@ events:
 boss:
   enabled: true
   minute: 8
-  health: 300
+  health: 120             # Grund-Leben …
+  health-per-player: 30   # … plus so viel pro Spieler in der Runde
+  damage: 4               # Schaden pro Schlag (2 Herzen)
+  attack-cooldown-ticks: 30
+  speed: 0.14             # Blöcke pro Tick
+  arena-radius: 9         # verlässt die Mitte nie, jagt nur Spieler in diesem Umkreis
+  regen-per-second: 3     # heilt sich, wenn niemand in der Arena ist
+  stomp-seconds: 12       # angekündigter Stampfer (Rückstoß im Umkreis)
+  stomp-radius: 4.5
+  stomp-damage: 3
   reward: 64              # Kekse aufs Team-Konto des Teams mit dem meisten Schaden
 
 # Basis-Fallen (Hexe) & Zuckerguss-Schild

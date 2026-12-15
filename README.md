@@ -26,6 +26,9 @@ Pro Runde eine frisch generierte **Landschaft** (kein Himmel, kein Void):
 - Landschaften: **Sommerwiese**, **Kirschblütental**, **Lebkuchendorf** (Schnee) · Varianten in `maps`
 - Die Map wird asynchron generiert – kein Lag für laufende Runden.
 
+## 1.4.1
+- **Krümelmonster überarbeitet:** eigene Steuerung statt Vanilla-KI – bleibt in der Arena um die Mitte (`boss.arena-radius`), jagt nur Spieler darin, ignoriert NPCs. Deutlich schwächer: 2 Herzen pro Schlag, Leben skaliert mit der Spielerzahl, angekündigter Stampfer statt Dauer-Rammen. Heilt sich, wenn niemand kämpft. Im Duell und Tutorial kein Boss.
+
 ## Neu in 1.4.0
 1. **Bots**: Sind nach `bots.wait-seconds` (45 s) zu wenige Spieler da, startet die Runde trotzdem – Bots füllen die leeren Teams. Sie sammeln Kekse, bringen sie zum Bäcker, kämpfen und greifen gegnerische Cubes an. Bot-Runden zählen nicht fürs Ranked.
 2. **Keks-Duell 1 gegen 1**: `/cookies duell` (Warteschlange) oder `/cookies duell <Spieler>` (Herausforderung mit Klick zum Annehmen). Eigene Duell-Elo, 10 Minuten, eigene kleine Runde.

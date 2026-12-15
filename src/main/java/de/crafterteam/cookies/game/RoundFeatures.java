@@ -192,33 +192,48 @@ final class RoundFeatures {
     // ── Krümelmonster ────────────────────────────────────────────────
 
     private void tickBoss() {
-        if (!cfg().getBoolean("boss.enabled", true)) return;
+        if (!cfg().getBoolean("boss.enabled", true) || g.tutorial() || g.duel()) return;
         if (!bossSpawned && g.secondsPlayed() >= cfg().getInt("boss.minute", 8) * 60 / (g.rush() ? 2 : 1)) spawnBoss();
         if (boss == null) return;
-        if (boss.isDead()) {
+        if (boss.isDead() || !boss.isValid()) {
             boss = null;
+            if (bossBar != null) for (Player p : g.players()) p.hideBossBar(bossBar);
             return;
         }
-        Location c = new Location(g.world, 0.5, MapGenerator.Y + 1, 0.5);
-        if (boss.getLocation().distanceSquared(c) > 18 * 18) boss.teleport(c);
         double max = boss.getAttribute(Attribute.MAX_HEALTH).getValue();
+        // Niemand in der Arena → langsam heilen
+        if (bossTarget == null && boss.getHealth() < max) boss.setHealth(Math.min(max, boss.getHealth() + cfg().getDouble("boss.regen-per-second", 3)));
         bossBar.progress((float) Math.max(0, Math.min(1, boss.getHealth() / max)));
         bossBar.name(Msg.mm("<pri><bold>Krümelmonster</bold> <txt>" + (int) Math.ceil(boss.getHealth()) + " <dim>/ " + (int) max
                 + " <mut>· Belohnung: <acc>" + cfg().getInt("boss.reward", 64) + " 🍪 + Stärke"));
     }
 
+    // Gesteuerter Boss (keine Vanilla-KI): bleibt in der Arena um die Mitte, jagt nur Spieler darin
+    private Player bossTarget;
+    private Location bossHome;
+    private int bossAttackCd, bossStompCd, bossStompWarn;
+
     private void spawnBoss() {
         bossSpawned = true;
-        Location c = new Location(g.world, 0.5, MapGenerator.Y + 2, 0.5);
-        double hp = cfg().getDouble("boss.health", 300);
-        boss = g.world.spawn(c, Ravager.class, r -> {
+        Location c = g.centerSource();
+        bossHome = new Location(g.world, c.getX(), ground(c.getX(), c.getZ(), c.getY()), c.getZ());
+        int players = 0;
+        for (TeamState t : g.teams.values()) players += t.members.size();
+        double hp = cfg().getDouble("boss.health", 120) + cfg().getDouble("boss.health-per-player", 30) * players;
+        boss = g.world.spawn(bossHome, Ravager.class, r -> {
             r.customName(Msg.mm("<pri><bold>Krümelmonster"));
             r.setCustomNameVisible(true);
             r.setRemoveWhenFarAway(false);
             r.setPersistent(false);
+            r.setAware(false);   // eigene Steuerung, keine Vanilla-KI
+            r.setCanJoinRaid(false);
             r.getAttribute(Attribute.MAX_HEALTH).setBaseValue(hp);
             r.setHealth(hp);
+            if (r.getAttribute(Attribute.KNOCKBACK_RESISTANCE) != null) r.getAttribute(Attribute.KNOCKBACK_RESISTANCE).setBaseValue(1.0);
         });
+        bossTarget = null;
+        bossAttackCd = 40;
+        bossStompCd = cfg().getInt("boss.stomp-seconds", 12) * 20;
         bossBar = BossBar.bossBar(Component.empty(), 1f, BossBar.Color.RED, BossBar.Overlay.NOTCHED_20);
         for (Player p : g.players()) {
             p.showBossBar(bossBar);
@@ -226,8 +241,108 @@ final class RoundFeatures {
                     Title.Times.times(Duration.ofMillis(300), Duration.ofSeconds(3), Duration.ofMillis(600))));
             p.playSound(p.getLocation(), Sound.ENTITY_RAVAGER_ROAR, 1f, 0.8f);
         }
-        g.broadcast("<pri><bold>Das Krümelmonster ist erwacht!</bold> <mut>Besiegt es in der Mitte: <acc>"
+        g.broadcast("<pri><bold>Das Krümelmonster ist erwacht!</bold> <mut>Es bleibt in der Mitte. Besiegt es: <acc>"
                 + cfg().getInt("boss.reward", 64) + " Kekse <mut>aufs Team-Konto + 2 Min. Stärke.");
+    }
+
+    /** Jeden Tick: Ziel wählen, laufen, zuschlagen, Stampfer. */
+    void tickBossMove() {
+        if (boss == null || !boss.isValid() || boss.isDead() || bossHome == null) return;
+        double arena = cfg().getDouble("boss.arena-radius", 9);
+        Location here = boss.getLocation();
+        if (g.ticks() % 10 == 0) bossTarget = pickBossTarget(arena);
+        if (bossAttackCd > 0) bossAttackCd--;
+
+        // Stampfer: angekündigt, dann Rückstoß im Umkreis
+        if (bossStompWarn > 0) {
+            if (--bossStompWarn == 0) stomp(here);
+            else if (bossStompWarn % 5 == 0) g.world.spawnParticle(Particle.CRIT, here.clone().add(0, 0.3, 0), 20, 2.5, 0.1, 2.5, 0);
+            return;   // steht still, solange er ausholt
+        }
+        if (bossTarget != null && --bossStompCd <= 0) {
+            bossStompCd = cfg().getInt("boss.stomp-seconds", 12) * 20;
+            bossStompWarn = 25;
+            g.world.playSound(here, Sound.ENTITY_RAVAGER_ROAR, 1.2f, 1.3f);
+            for (Player p : g.players()) if (p.getLocation().distanceSquared(here) < 8 * 8) p.sendActionBar(Msg.mm("<bad><bold>⚠ Das Krümelmonster stampft gleich – weg da!"));
+            return;
+        }
+
+        Location goal = bossTarget != null ? bossTarget.getLocation() : bossHome;
+        Vector dir = goal.toVector().subtract(here.toVector()).setY(0);
+        double dist = dir.length();
+        if (bossTarget != null && dist < 2.6) {
+            face(here, dir);
+            if (bossAttackCd <= 0) {
+                boss.playEffect(org.bukkit.EntityEffect.ENTITY_ATTACK);
+                bossTarget.damage(cfg().getDouble("boss.damage", 4), boss);
+                Vector kb = dir.lengthSquared() > 0.01 ? dir.clone().normalize().multiply(0.6).setY(0.35) : new Vector(0, 0.35, 0);
+                bossTarget.setVelocity(bossTarget.getVelocity().add(kb));
+                bossAttackCd = cfg().getInt("boss.attack-cooldown-ticks", 30);
+            }
+            return;
+        }
+        if (dist < 0.4) return;
+        double speed = cfg().getDouble("boss.speed", 0.14) * (bossTarget == null ? 0.7 : 1);
+        Vector step = dir.multiply(Math.min(speed, dist) / dist);
+        double nx = here.getX() + step.getX(), nz = here.getZ() + step.getZ();
+        // nie aus der Arena
+        double dx = nx - bossHome.getX(), dz = nz - bossHome.getZ();
+        double r = Math.sqrt(dx * dx + dz * dz);
+        if (r > arena) {
+            nx = bossHome.getX() + dx / r * arena;
+            nz = bossHome.getZ() + dz / r * arena;
+        }
+        double ny = ground(nx, nz, here.getY());
+        Location next = new Location(g.world, nx, ny, nz);
+        next.setDirection(step.setY(0));
+        boss.teleport(next);
+    }
+
+    private void face(Location here, Vector dir) {
+        if (dir.lengthSquared() < 0.01) return;
+        Location l = here.clone();
+        l.setDirection(dir.clone().setY(0));
+        boss.setRotation(l.getYaw(), 0);
+    }
+
+    private Player pickBossTarget(double arena) {
+        Player best = null;
+        double bd = Double.MAX_VALUE;
+        double reach = (arena + 3) * (arena + 3);
+        for (Player p : g.players()) {
+            if (g.team(p) == null || g.respawning.contains(p.getUniqueId()) || p.getGameMode() != org.bukkit.GameMode.SURVIVAL) continue;
+            Location l = p.getLocation();
+            if (!l.getWorld().equals(g.world) || l.distanceSquared(bossHome) > reach || Math.abs(l.getY() - bossHome.getY()) > 6) continue;
+            double d = l.distanceSquared(boss.getLocation());
+            if (d < bd) {
+                bd = d;
+                best = p;
+            }
+        }
+        return best;
+    }
+
+    private void stomp(Location here) {
+        g.world.playSound(here, Sound.ENTITY_GENERIC_EXPLODE, 0.8f, 1.4f);
+        g.world.spawnParticle(Particle.EXPLOSION, here.clone().add(0, 0.5, 0), 6, 2, 0.2, 2, 0);
+        double radius = cfg().getDouble("boss.stomp-radius", 4.5);
+        for (Player p : g.players()) {
+            if (g.team(p) == null || g.respawning.contains(p.getUniqueId()) || p.getGameMode() != org.bukkit.GameMode.SURVIVAL) continue;
+            Vector d = p.getLocation().toVector().subtract(here.toVector());
+            if (d.lengthSquared() > radius * radius) continue;
+            p.damage(cfg().getDouble("boss.stomp-damage", 3), boss);
+            Vector kb = d.setY(0).lengthSquared() > 0.01 ? d.normalize().multiply(0.9) : new Vector(0, 0, 0);
+            p.setVelocity(kb.setY(0.5));
+        }
+    }
+
+    /** Boden unter x/z (Laub zählt nicht), nicht höher als 2 Blöcke über der aktuellen Höhe. */
+    private double ground(double x, double z, double current) {
+        int bx = (int) Math.floor(x), bz = (int) Math.floor(z);
+        int y = g.world.getHighestBlockYAt(bx, bz, org.bukkit.HeightMap.MOTION_BLOCKING_NO_LEAVES);
+        double top = y + 1;
+        if (top - current > 2) top = current;   // nicht auf Mauern/Bäume klettern
+        return top;
     }
 
     boolean isBoss(org.bukkit.entity.Entity e) {
@@ -240,6 +355,7 @@ final class RoundFeatures {
 
     void bossKilled(Player killer) {
         if (bossBar != null) for (Player p : g.players()) p.hideBossBar(bossBar);
+        bossTarget = null;
         // Wer am meisten Schaden gemacht hat, holt die Beute fürs Team
         UUID best = bossDamage.entrySet().stream().max(Map.Entry.comparingByValue()).map(Map.Entry::getKey).orElse(null);
         Player winner = best != null ? Bukkit.getPlayer(best) : killer;
