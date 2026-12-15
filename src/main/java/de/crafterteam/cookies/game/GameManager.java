@@ -48,13 +48,17 @@ public final class GameManager {
                 Theme theme = Theme.parse(String.valueOf(m.get("theme")));
                 int teams = Math.max(2, Math.min(8, Integer.parseInt(String.valueOf(m.get("teams")))));
                 int size = Math.max(1, Math.min(8, Integer.parseInt(String.valueOf(m.get("team-size")))));
-                boolean rush = "rush".equalsIgnoreCase(String.valueOf(m.get("mode")));
-                out.add(new Game.Variant(name, theme, teams, size, rush));
+                String mode = String.valueOf(m.get("mode"));
+                Game.Mode md = "rush".equalsIgnoreCase(mode) ? Game.Mode.RUSH : Game.Mode.CLASSIC;
+                Object custom = m.get("custom");
+                String c = custom == null || String.valueOf(custom).isBlank() ? null : String.valueOf(custom);
+                if (c != null && !de.crafterteam.cookies.map.CustomMap.exists(plugin, c)) continue;   // Map-Datei fehlt
+                out.add(new Game.Variant(name, theme, teams, size, md, c));
             } catch (RuntimeException ignored) {
                 // fehlerhafter Eintrag
             }
         }
-        if (out.isEmpty()) out.add(new Game.Variant("Sommerwiese 4x2", Theme.BAECKEREI, 4, 2, false));
+        if (out.isEmpty()) out.add(new Game.Variant("Sommerwiese 4x2", Theme.BAECKEREI, 4, 2, Game.Mode.CLASSIC, null));
         return out;
     }
 
@@ -101,6 +105,7 @@ public final class GameManager {
     }
 
     public void join(Player p) {
+        if (plugin.editor().editing(p)) return;
         Game g = get(p);
         if (g != null) {
             Msg.send(p, "<mut>Du bist schon in einer Runde.");
@@ -173,7 +178,139 @@ public final class GameManager {
 
     /** Letzter Spieler weg. */
     void gameEmpty(Game g) {
+        if (g.privateGame && (g.state == Game.State.WAITING || g.state == Game.State.COUNTDOWN)) {
+            Bukkit.getScheduler().runTask(plugin, () -> {
+                if (games.remove(g)) g.destroy();
+            });
+            return;
+        }
         if (g.state == Game.State.COUNTDOWN) g.state = Game.State.WAITING;
+    }
+
+    // ── Keks-Duell ───────────────────────────────────────────────────
+
+    private final List<java.util.UUID> duelQueue = new ArrayList<>();
+    private final Map<java.util.UUID, java.util.UUID> challenges = new java.util.HashMap<>();   // Herausgeforderter → Herausforderer
+    private final Map<java.util.UUID, Long> challengeAt = new java.util.HashMap<>();
+
+    public Game.Variant duelVariant() {
+        Theme t = Theme.parse(plugin.getConfig().getString("duel.theme", "candy"));
+        return new Game.Variant("Keks-Duell", t, 2, 1, Game.Mode.DUEL, null);
+    }
+
+    private boolean busy(Player p) {
+        Game g = get(p);
+        if (g != null && (g.state == Game.State.RUNNING || g.state == Game.State.ENDING) && !g.isSpectator(p)) {
+            Msg.send(p, "<bad>Du bist gerade in einer Runde.");
+            return true;
+        }
+        if (plugin.editor().editing(p)) {
+            Msg.send(p, "<bad>Verlass zuerst den Map-Editor.");
+            return true;
+        }
+        return false;
+    }
+
+    /** Warteschlange: zwei Spieler → Duell. */
+    public void duelQueue(Player p) {
+        if (busy(p)) return;
+        if (duelQueue.remove(p.getUniqueId())) {
+            Msg.send(p, "<mut>Du hast die Duell-Warteschlange verlassen.");
+            return;
+        }
+        duelQueue.removeIf(id -> Bukkit.getPlayer(id) == null);
+        if (duelQueue.isEmpty()) {
+            duelQueue.add(p.getUniqueId());
+            Msg.send(p, "<acc>Duell-Warteschlange: <mut>Warte auf einen Gegner … <dim>(nochmal klicken = verlassen)");
+            return;
+        }
+        Player other = Bukkit.getPlayer(duelQueue.removeFirst());
+        if (other == null || busy(other)) {
+            duelQueue.add(p.getUniqueId());
+            return;
+        }
+        startDuel(other, p);
+    }
+
+    public void challenge(Player from, Player to) {
+        if (from.equals(to) || busy(from)) return;
+        challenges.put(to.getUniqueId(), from.getUniqueId());
+        challengeAt.put(to.getUniqueId(), System.currentTimeMillis());
+        Msg.send(from, "<mut>Duell-Anfrage an <txt>" + Msg.esc(to.getName()) + " <mut>geschickt.");
+        to.sendMessage(Msg.prefixed("<bad><bold>⚔ " + Msg.esc(from.getName()) + "</bold> <mut>fordert dich zum <bad>Keks-Duell <mut>heraus! "
+                + "<click:run_command:'/cookies duell annehmen " + from.getName() + "'><hover:show_text:'Annehmen'><ok><bold>[Annehmen]</bold></hover></click>"));
+        to.playSound(to.getLocation(), org.bukkit.Sound.BLOCK_NOTE_BLOCK_PLING, 1f, 1.4f);
+    }
+
+    public void accept(Player to, String fromName) {
+        java.util.UUID from = challenges.get(to.getUniqueId());
+        Long at = challengeAt.get(to.getUniqueId());
+        Player f = from == null ? null : Bukkit.getPlayer(from);
+        if (f == null || at == null || System.currentTimeMillis() - at > 60_000 || (fromName != null && !f.getName().equalsIgnoreCase(fromName))) {
+            Msg.send(to, "<bad>Keine offene Duell-Anfrage.");
+            return;
+        }
+        challenges.remove(to.getUniqueId());
+        challengeAt.remove(to.getUniqueId());
+        if (busy(to) || busy(f)) return;
+        startDuel(f, to);
+    }
+
+    private void startDuel(Player a, Player b) {
+        duelQueue.remove(a.getUniqueId());
+        duelQueue.remove(b.getUniqueId());
+        Game g;
+        try {
+            g = Game.create(plugin, nextId++, duelVariant());
+        } catch (RuntimeException ex) {
+            plugin.getLogger().log(java.util.logging.Level.SEVERE, "Duell konnte nicht erstellt werden", ex);
+            return;
+        }
+        g.privateGame = true;
+        g.votingDone = true;
+        g.invited.add(a.getUniqueId());
+        g.invited.add(b.getUniqueId());
+        games.add(g);
+        for (Player p : List.of(a, b)) {
+            Msg.send(p, "<bad><bold>⚔ Keks-Duell:</bold> <txt>" + Msg.esc(a.getName()) + " <mut>vs <txt>" + Msg.esc(b.getName()) + " <dim>– die Map wird generiert …");
+            g.join(p);
+        }
+    }
+
+    // ── Tutorial ─────────────────────────────────────────────────────
+
+    public void tutorial(Player p) {
+        if (busy(p)) return;
+        Game g;
+        try {
+            g = Game.create(plugin, nextId++, new Game.Variant("Tutorial", Theme.BAECKEREI, 2, 1, Game.Mode.TUTORIAL, null));
+        } catch (RuntimeException ex) {
+            plugin.getLogger().log(java.util.logging.Level.SEVERE, "Tutorial konnte nicht erstellt werden", ex);
+            return;
+        }
+        g.privateGame = true;
+        g.votingDone = true;
+        g.invited.add(p.getUniqueId());
+        games.add(g);
+        Msg.send(p, "<pri><bold>Tutorial</bold> <mut>wird vorbereitet …");
+        g.join(p);
+    }
+
+    /** Tutorial geschafft → zurück in die normale Lobby. */
+    void finishedTutorial(Game g) {
+        if (!games.contains(g)) return;
+        g.state = Game.State.ENDING;   // kein "verlassen"/Niederlage beim Rausgehen
+        for (Bot b : g.bots) b.remove();
+        finished(g);
+    }
+
+    /** Private Runde vor dem Start abbrechen (Gegner weg). */
+    void cancelPrivate(Game g, String reason) {
+        Bukkit.getScheduler().runTask(plugin, () -> {
+            if (!games.contains(g)) return;
+            for (Player p : g.players()) Msg.send(p, "<bad>Duell abgebrochen: <mut>" + reason);
+            finished(g);
+        });
     }
 
     public void shutdownAll() {

@@ -16,7 +16,8 @@ import java.util.UUID;
 public final class Stats {
 
     public static final List<String> KEYS = List.of("wins", "losses", "games", "kills", "deaths", "cookies", "blocks", "gold", "xp",
-            "coins", "elo", "season", "season_peak", "season_last", "season_last_peak", "cos_owned", "cos_kill", "cos_trail", "cos_win");
+            "coins", "elo", "season", "season_peak", "season_last", "season_last_peak", "cos_owned", "cos_kill", "cos_trail", "cos_win",
+            "duel_elo", "duel_wins", "duels");
 
     public record Entry(UUID id, String name, Map<String, Integer> values) {
         public int get(String k) {
@@ -43,7 +44,7 @@ public final class Stats {
             if (s == null) continue;
             try {
                 Map<String, Integer> v = new HashMap<>();
-                for (String key : KEYS) v.put(key, s.getInt(key));
+                for (String key : s.getKeys(false)) if (!key.equals("name") && s.isInt(key)) v.put(key, s.getInt(key));
                 entries.put(UUID.fromString(k), new Entry(UUID.fromString(k), s.getString("name", "?"), v));
             } catch (IllegalArgumentException ignored) {
             }

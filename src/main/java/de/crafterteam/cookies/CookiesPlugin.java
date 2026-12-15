@@ -29,6 +29,10 @@ public final class CookiesPlugin extends JavaPlugin implements Listener {
     private de.crafterteam.cookies.stats.Ranked ranked;
     private de.crafterteam.cookies.net.ResourcePack resourcePack;
     private final de.crafterteam.cookies.net.LobbyBridge lobbyBridge = new de.crafterteam.cookies.net.LobbyBridge(this);
+    private de.crafterteam.cookies.stats.Quests quests;
+    private de.crafterteam.cookies.lobby.Holograms holograms;
+    private de.crafterteam.cookies.report.Reports reports;
+    private de.crafterteam.cookies.editor.MapEditor editor;
 
     @Override
     public void onEnable() {
@@ -41,9 +45,19 @@ public final class CookiesPlugin extends JavaPlugin implements Listener {
         levels = new de.crafterteam.cookies.stats.Levels(this);
         coins = new de.crafterteam.cookies.stats.Coins(this);
         ranked = new de.crafterteam.cookies.stats.Ranked(this);
+        quests = new de.crafterteam.cookies.stats.Quests(this);
+        de.crafterteam.cookies.util.Sfx.init(this);
         lobbyDb.start();
         resourcePack = new de.crafterteam.cookies.net.ResourcePack(this);
         resourcePack.start();
+        getServer().getPluginManager().registerEvents(resourcePack, this);
+        holograms = new de.crafterteam.cookies.lobby.Holograms(this);
+        getServer().getPluginManager().registerEvents(holograms, this);
+        holograms.start();
+        reports = new de.crafterteam.cookies.report.Reports(this);
+        reports.start();
+        editor = new de.crafterteam.cookies.editor.MapEditor(this);
+        getServer().getPluginManager().registerEvents(editor, this);
         // Party-Zugehörigkeit der Wartenden regelmäßig auffrischen
         Bukkit.getScheduler().runTaskTimer(this, () -> {
             java.util.List<java.util.UUID> ids = new java.util.ArrayList<>();
@@ -83,6 +97,8 @@ public final class CookiesPlugin extends JavaPlugin implements Listener {
 
     @Override
     public void onDisable() {
+        if (editor != null) editor.shutdown();
+        if (holograms != null) holograms.stop();
         if (games != null) games.shutdownAll();
         if (stats != null) stats.save();
         lobbyDb.stop();
@@ -97,6 +113,10 @@ public final class CookiesPlugin extends JavaPlugin implements Listener {
     public de.crafterteam.cookies.stats.Ranked ranked() { return ranked; }
     public de.crafterteam.cookies.net.ResourcePack resourcePack() { return resourcePack; }
     public de.crafterteam.cookies.net.LobbyBridge lobbyBridge() { return lobbyBridge; }
+    public de.crafterteam.cookies.stats.Quests quests() { return quests; }
+    public de.crafterteam.cookies.lobby.Holograms holograms() { return holograms; }
+    public de.crafterteam.cookies.report.Reports reports() { return reports; }
+    public de.crafterteam.cookies.editor.MapEditor editor() { return editor; }
 
     @EventHandler
     public void onJoin(PlayerJoinEvent e) {

@@ -221,6 +221,18 @@ public final class GameListener implements Listener {
                 e.setCancelled(true);
                 if (!debounce) Menus.ranked(plugin, p);
             }
+            case "quests" -> {
+                e.setCancelled(true);
+                if (!debounce) Menus.quests(plugin, p);
+            }
+            case "tutorial" -> {
+                e.setCancelled(true);
+                if (!debounce) plugin.games().tutorial(p);
+            }
+            case "duel" -> {
+                e.setCancelled(true);
+                if (!debounce) plugin.games().duelQueue(p);
+            }
             case "tracker" -> {
                 e.setCancelled(true);
                 if (!debounce && running(g, p)) g.features.ping(p);
@@ -312,6 +324,8 @@ public final class GameListener implements Listener {
         item.setAmount(item.getAmount() - 1);
         g.achieve(p, Achievement.FIRST_MACHINE, 1);
         g.achieve(p, Achievement.TYCOON, 1);
+        g.quest(p, de.crafterteam.cookies.stats.Quests.Type.MACHINE, 1);
+        if (g.tutorial != null) g.tutorial.event(p, Tutorial.Step.MACHINE);
         g.teamMessage(t, "<acc>" + Msg.esc(p.getName()) + " <mut>stellt eine <txt>" + type.displayName() + " <mut>auf.");
         p.playSound(c, Sound.BLOCK_BEACON_ACTIVATE, 0.6f, 1.6f);
     }
@@ -322,7 +336,7 @@ public final class GameListener implements Listener {
         Game g = game(en.getWorld());
         if (g == null) return;
         Role r = g.npcs.get(en.getUniqueId());
-        if (en instanceof Villager) e.setCancelled(true);
+        if (en instanceof Villager || en instanceof org.bukkit.entity.Mannequin) e.setCancelled(true);
         if (r == null || e.getHand() != EquipmentSlot.HAND) return;
         Player p = e.getPlayer();
         TeamState t = g.team(p);
@@ -341,6 +355,11 @@ public final class GameListener implements Listener {
         Game g = game(e.getEntity().getWorld());
         if (g == null) return;
         if (!(e.getEntity() instanceof Player p)) {
+            Bot bot = g.bot(e.getEntity());
+            if (bot != null) {
+                botDamage(g, bot, e);
+                return;
+            }
             if (g.npcs.containsKey(e.getEntity().getUniqueId()) || e.getEntity() instanceof Villager) e.setCancelled(true);
             if (g.features.isBoss(e.getEntity()) && e instanceof EntityDamageByEntityEvent ee) {
                 Player by = attacker(ee.getDamager());
@@ -367,12 +386,38 @@ public final class GameListener implements Listener {
                     return;
                 }
                 g.damaged(p, by);
+                if (ee.getDamager() instanceof Player) plugin.reports().hit(by, p.getName(), p.getUniqueId(), reach(by, p));
             }
         }
         if (e.getFinalDamage() >= p.getHealth()) {
             e.setCancelled(true);
             g.kill(p, e.getCause() == EntityDamageEvent.DamageCause.VOID);
         }
+    }
+
+    /** Schaden an einem Bot: Teamschutz, Rückstoß, eigener Tod. */
+    private void botDamage(Game g, Bot bot, EntityDamageEvent e) {
+        if (g.state != Game.State.RUNNING) {
+            e.setCancelled(true);
+            return;
+        }
+        Player by = e instanceof EntityDamageByEntityEvent ee ? attacker(ee.getDamager()) : null;
+        if (by != null && (!running(g, by) || g.team(by) == bot.team)) {
+            e.setCancelled(true);
+            return;
+        }
+        if (by != null && e instanceof EntityDamageByEntityEvent ee && ee.getDamager() instanceof Player)
+            plugin.reports().hit(by, "[Bot] " + bot.name, null, reach(by, bot.body));
+        bot.knocked();
+        if (e.getFinalDamage() >= bot.body.getHealth()) {
+            e.setCancelled(true);
+            bot.die(by);
+        }
+    }
+
+    private static double reach(Player from, org.bukkit.entity.LivingEntity to) {
+        return from.getEyeLocation().toVector().distance(to.getBoundingBox().getCenter().setY(
+                Math.max(to.getBoundingBox().getMinY(), Math.min(to.getBoundingBox().getMaxY(), from.getEyeLocation().getY()))));
     }
 
     private static Player attacker(Entity damager) {
@@ -400,7 +445,7 @@ public final class GameListener implements Listener {
         double y = e.getTo().getY();
         if (g.state == Game.State.RUNNING) {
             if (y < MapGenerator.Y - 25 && running(g, p)) g.kill(p, true);
-        } else if (g.state != Game.State.ENDING && y < MapGenerator.LOBBY_Y - 6 && p.getGameMode() != GameMode.SPECTATOR) {
+        } else if (g.state != Game.State.ENDING && y < g.lobbyLocation().getY() - 6 && p.getGameMode() != GameMode.SPECTATOR) {
             p.teleport(g.lobbyLocation());
         }
     }
@@ -481,6 +526,9 @@ public final class GameListener implements Listener {
             if (cellIndex >= 0) cubeOwner.history.add(new int[]{g.secondsPlayed(), cellIndex, -1});
             g.cubeChanged(cubeOwner);
             g.achieve(p, Achievement.SABOTEUR, 1);
+            g.quest(p, de.crafterteam.cookies.stats.Quests.Type.SABOTAGE, 1);
+            plugin.reports().broke(p);
+            if (g.tutorial != null) g.tutorial.event(p, Tutorial.Step.RAID);
             long now = System.currentTimeMillis();
             if (now - cubeOwner.lastAttackWarn > 5000) {
                 cubeOwner.lastAttackWarn = now;
@@ -526,6 +574,15 @@ public final class GameListener implements Listener {
     @EventHandler
     public void onEntityDeath(org.bukkit.event.entity.EntityDeathEvent e) {
         Game g = game(e.getEntity().getWorld());
+        if (g != null && !(e.getEntity() instanceof Player)) {
+            Bot bot = g.bot(e.getEntity());
+            if (bot != null) {
+                e.getDrops().clear();
+                e.setDroppedExp(0);
+                bot.die(null);
+                return;
+            }
+        }
         if (g == null || e.getEntity() instanceof Player || !g.features.isBoss(e.getEntity())) return;
         e.getDrops().clear();
         e.setDroppedExp(0);

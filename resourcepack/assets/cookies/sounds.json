@@ -1,0 +1,63 @@
+{
+  "pickup": {
+    "sounds": [
+      "cookies:pickup1",
+      "cookies:pickup2",
+      "cookies:pickup3"
+    ],
+    "subtitle": "Keks geknuspert"
+  },
+  "music.lobby": {
+    "sounds": [
+      {
+        "name": "cookies:music_lobby",
+        "stream": true
+      }
+    ]
+  },
+  "deliver": {
+    "sounds": [
+      "cookies:deliver"
+    ]
+  },
+  "cube": {
+    "sounds": [
+      "cookies:cube"
+    ]
+  },
+  "steal": {
+    "sounds": [
+      "cookies:steal"
+    ]
+  },
+  "win": {
+    "sounds": [
+      "cookies:win"
+    ]
+  },
+  "lose": {
+    "sounds": [
+      "cookies:lose"
+    ]
+  },
+  "tick": {
+    "sounds": [
+      "cookies:tick"
+    ]
+  },
+  "start": {
+    "sounds": [
+      "cookies:start"
+    ]
+  },
+  "kill": {
+    "sounds": [
+      "cookies:kill"
+    ]
+  },
+  "quest": {
+    "sounds": [
+      "cookies:quest"
+    ]
+  }
+}

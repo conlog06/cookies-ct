@@ -50,6 +50,69 @@ public final class CookiesCommand implements BasicCommand {
                 if (s instanceof Player p) de.crafterteam.cookies.game.Menus.cosmetics(plugin, p, de.crafterteam.cookies.game.Cosmetic.Category.KILL);
             }
             case "ranked", "saison", "season", "rang" -> { if (s instanceof Player p) de.crafterteam.cookies.game.Menus.ranked(plugin, p); }
+            case "quests", "quest", "aufgaben" -> { if (s instanceof Player p) de.crafterteam.cookies.game.Menus.quests(plugin, p); }
+            case "tutorial" -> { if (s instanceof Player p) plugin.games().tutorial(p); }
+            case "clans", "clan", "clankrieg" -> { if (s instanceof Player p) de.crafterteam.cookies.game.Menus.clans(plugin, p); }
+            case "duell", "duel" -> {
+                if (!(s instanceof Player p)) return;
+                if (args.length >= 2 && (args[1].equalsIgnoreCase("annehmen") || args[1].equalsIgnoreCase("accept"))) {
+                    plugin.games().accept(p, args.length >= 3 ? args[2] : null);
+                } else if (args.length >= 2) {
+                    Player t = Bukkit.getPlayerExact(args[1]);
+                    if (t == null) Msg.send(p, "<bad>Spieler nicht online.");
+                    else plugin.games().challenge(p, t);
+                } else plugin.games().duelQueue(p);
+            }
+            case "musik", "music" -> {
+                if (!(s instanceof Player p)) return;
+                Stats.Entry e = plugin.stats().get(p.getUniqueId());
+                boolean off = e == null || e.get("music_off") == 0;
+                plugin.stats().set(p.getUniqueId(), p.getName(), "music_off", off ? 1 : 0);
+                Game g = plugin.games().get(p);
+                if (g != null) g.toggleMusic(p, !off);
+                Msg.send(p, off ? "<mut>Lobby-Musik <bad>aus<mut>." : "<mut>Lobby-Musik <ok>an<mut>.");
+            }
+            case "melden", "report" -> {
+                if (!(s instanceof Player p)) return;
+                Game g = plugin.games().get(p);
+                if (g == null) {
+                    Msg.send(p, "<bad>Melden geht nur in einer Runde. <mut>Sonst: /report");
+                    return;
+                }
+                Player t = args.length > 1 ? Bukkit.getPlayerExact(args[1]) : null;
+                if (t != null && g.contains(t)) de.crafterteam.cookies.game.Menus.reportReason(g, p, t);
+                else de.crafterteam.cookies.game.Menus.report(g, p);
+            }
+            case "replay" -> {
+                if (!(s instanceof Player p) || !p.hasPermission("cookies.report.view")) return;
+                if (args.length < 2 || args[1].equalsIgnoreCase("liste")) {
+                    Msg.send(p, "<acc>Letzte Reports: <txt>" + String.join(", ", plugin.reports().list()) + " <dim>– /cookies replay <id>");
+                    return;
+                }
+                plugin.reports().replay(p, args[1].toLowerCase(Locale.ROOT));
+            }
+            case "holo", "hologramm" -> {
+                if (!(s instanceof Player p) || !p.hasPermission("cookies.admin")) return;
+                String a = args.length > 1 ? args[1].toLowerCase(Locale.ROOT) : "";
+                switch (a) {
+                    case "add", "setzen" -> {
+                        String type = args.length > 2 ? args[2].toLowerCase(Locale.ROOT) : "cycle";
+                        if (!de.crafterteam.cookies.lobby.Holograms.TYPES.contains(type)) {
+                            Msg.send(p, "<bad>Typen: <txt>" + String.join(", ", de.crafterteam.cookies.lobby.Holograms.TYPES));
+                            return;
+                        }
+                        plugin.holograms().add(p.getLocation(), type);
+                        Msg.send(p, "<ok>Hologramm <txt>" + type + " <ok>gesetzt.");
+                    }
+                    case "remove", "entfernen" -> Msg.send(p, plugin.holograms().removeNear(p.getLocation()) ? "<ok>Hologramm entfernt." : "<bad>Kein Hologramm in der Nähe (5 Blöcke).");
+                    default -> Msg.send(p, "<acc>/cookies holo add <" + String.join("|", de.crafterteam.cookies.lobby.Holograms.TYPES) + "> <dim>| <acc>/cookies holo remove <dim>– "
+                            + plugin.holograms().count() + " aktiv");
+                }
+            }
+            case "editor" -> {
+                if (!(s instanceof Player p) || !p.hasPermission("cookies.editor")) return;
+                editor(p, args);
+            }
             case "vote", "abstimmen", "map" -> {
                 if (!(s instanceof Player p)) return;
                 Game g = plugin.games().get(p);
@@ -126,10 +189,56 @@ public final class CookiesCommand implements BasicCommand {
         }
     }
 
+    private void editor(Player p, String[] args) {
+        String a = args.length > 1 ? args[1].toLowerCase(Locale.ROOT) : "";
+        var ed = plugin.editor();
+        switch (a) {
+            case "neu", "new", "create" -> {
+                if (args.length < 3) {
+                    Msg.send(p, "<bad>/cookies editor neu <Name> [Teams 2-8] [Teamgröße 1-8] [baeckerei|candy|winter]");
+                    return;
+                }
+                int teams = args.length > 3 ? parse(args[3], 4) : 4;
+                int size = args.length > 4 ? parse(args[4], 2) : 2;
+                de.crafterteam.cookies.map.Theme theme = de.crafterteam.cookies.map.Theme.parse(args.length > 5 ? args[5] : "baeckerei");
+                ed.create(p, args[2], teams, size, theme);
+            }
+            case "bearbeiten", "edit", "open" -> {
+                if (args.length < 3) {
+                    Msg.send(p, "<bad>/cookies editor bearbeiten <Name>");
+                    return;
+                }
+                ed.open(p, args[2], false);
+            }
+            case "verlassen", "leave", "exit" -> ed.leave(p);
+            case "liste", "list" -> Msg.send(p, "<acc>Eigene Maps: <txt>" + (ed.list().isEmpty() ? "keine" : String.join(", ", ed.list())));
+            case "entfernen", "remove" -> {
+                if (args.length < 3) return;
+                Msg.send(p, ed.unregister(args[2]) ? "<ok>Aus der Map-Rotation genommen. <dim>(Dateien bleiben)" : "<bad>Nicht in der Rotation.");
+            }
+            default -> {
+                Msg.send(p, "<acc><bold>Map-Editor");
+                String[][] l = {{"neu <Name> [Teams] [Größe] [Thema]", "neue Map anlegen"}, {"bearbeiten <Name>", "weiterbauen"},
+                        {"verlassen", "Editor beenden"}, {"liste", "eigene Maps"}, {"entfernen <Name>", "aus der Rotation nehmen"}};
+                for (String[] e : l) p.sendMessage(Msg.mm("  <acc>/cookies editor " + e[0] + " <dim>– <mut>" + e[1]));
+            }
+        }
+    }
+
+    private static int parse(String s, int def) {
+        try {
+            return Integer.parseInt(s);
+        } catch (NumberFormatException e) {
+            return def;
+        }
+    }
+
     private void help(CommandSender s) {
         Msg.send(s, "<logo> <dim>| <mut>Befehle");
         String[][] l = {{"join", "Runde beitreten"}, {"leave", "Runde verlassen"}, {"zuschauen", "laufender Runde zuschauen"},
-                {"stats [spieler]", "Statistiken"}, {"ranked", "Rang & Saison"}, {"kosmetik", "Kosmetik-Shop"}, {"vote", "Map-Abstimmung"}, {"top [wins|kills|cookies|blocks]", "Bestenliste"}, {"start", "Runde sofort starten (VIP)"}};
+                {"stats [spieler]", "Statistiken"}, {"ranked", "Rang & Saison"}, {"quests", "Tages- & Wochenquests"}, {"duell [spieler]", "Keks-Duell 1 gegen 1"},
+                {"tutorial", "Geführte Proberunde"}, {"clans", "Clan-Kriege"}, {"melden [spieler]", "Spieler melden (mit Replay)"}, {"musik", "Lobby-Musik an/aus"},
+                {"kosmetik", "Kosmetik-Shop"}, {"vote", "Map-Abstimmung"}, {"top [wins|kills|cookies|blocks]", "Bestenliste"}, {"start", "Runde sofort starten (VIP)"}};
         for (String[] e : l) s.sendMessage(Msg.mm("  <acc>/cookies " + e[0] + " <dim>– <mut>" + e[1]));
     }
 
@@ -165,11 +274,21 @@ public final class CookiesCommand implements BasicCommand {
         List<String> out = new ArrayList<>();
         if (args.length <= 1) {
             String pre = args.length == 0 ? "" : args[0].toLowerCase(Locale.ROOT);
-            for (String c : List.of("join", "leave", "zuschauen", "stats", "top", "start", "kosmetik", "ranked", "vote",
-                    "forcemap", "pause", "setteam", "debug", "setlobby", "reload"))
+            for (String c : List.of("join", "leave", "zuschauen", "stats", "top", "start", "kosmetik", "ranked", "vote", "quests", "duell", "tutorial",
+                    "clans", "melden", "musik", "replay", "holo", "editor", "forcemap", "pause", "setteam", "debug", "setlobby", "reload"))
                 if (c.startsWith(pre)) out.add(c);
         } else if (args.length == 2 && args[0].equalsIgnoreCase("top")) {
             for (String k : Stats.KEYS) if (k.startsWith(args[1].toLowerCase(Locale.ROOT))) out.add(k);
+        } else if (args.length == 2 && args[0].equalsIgnoreCase("editor")) {
+            for (String k : List.of("neu", "bearbeiten", "verlassen", "liste", "entfernen")) if (k.startsWith(args[1].toLowerCase(Locale.ROOT))) out.add(k);
+        } else if (args.length == 3 && args[0].equalsIgnoreCase("editor") && (args[1].equalsIgnoreCase("bearbeiten") || args[1].equalsIgnoreCase("entfernen"))) {
+            out.addAll(plugin.editor().list());
+        } else if (args.length == 2 && args[0].equalsIgnoreCase("holo")) {
+            for (String k : List.of("add", "remove")) if (k.startsWith(args[1].toLowerCase(Locale.ROOT))) out.add(k);
+        } else if (args.length == 3 && args[0].equalsIgnoreCase("holo")) {
+            out.addAll(de.crafterteam.cookies.lobby.Holograms.TYPES);
+        } else if (args.length == 2 && (args[0].equalsIgnoreCase("duell") || args[0].equalsIgnoreCase("melden"))) {
+            for (Player p : Bukkit.getOnlinePlayers()) if (p.getName().toLowerCase(Locale.ROOT).startsWith(args[1].toLowerCase(Locale.ROOT))) out.add(p.getName());
         }
         return out;
     }

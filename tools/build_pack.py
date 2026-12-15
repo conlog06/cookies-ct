@@ -177,6 +177,10 @@ def main():
                   open(f"{a}/cookies/models/item/{name}.json", "w"), indent=2)
         json.dump({"model": {"type": "minecraft:model", "model": f"cookies:item/{name}"}},
                   open(f"{a}/cookies/items/{name}.json", "w"), indent=2)
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import build_sounds
+    length = build_sounds.build(a)
+    print("Musik:", round(length, 1), "s")
     icon = cookie().resize((128, 128), Image.NEAREST)
     save(icon, f"{OUT}/pack.png")
     meta = {"pack": {"description": "§6§lCookies §7– Texturen für CrafterTeam", "pack_format": 46,

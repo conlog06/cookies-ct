@@ -59,10 +59,17 @@ public final class Game {
 
     public enum State { WAITING, COUNTDOWN, RUNNING, ENDING }
 
-    /** Eine Map-Variante aus der config (Name, Thema, Teams, Spieler pro Team). */
-    public record Variant(String name, Theme theme, int teams, int teamSize, boolean rush) {
+    /** Spielmodus einer Variante. */
+    public enum Mode { CLASSIC, RUSH, DUEL, TUTORIAL }
+
+    /** Eine Map-Variante aus der config (Name, Thema, Teams, Spieler pro Team, Modus, eigene Map). */
+    public record Variant(String name, Theme theme, int teams, int teamSize, Mode mode, String custom) {
+        public boolean rush() {
+            return mode == Mode.RUSH || mode == Mode.DUEL;
+        }
+
         public String label() {
-            return name + (rush ? " <acc>[Rush]" : "");
+            return name + (mode == Mode.RUSH ? " <acc>[Rush]" : mode == Mode.DUEL ? " <bad>[Duell]" : "") + (custom != null ? " <info>[Eigene Map]" : "");
         }
     }
 
@@ -102,6 +109,19 @@ public final class Game {
     Game switchTarget;          // neue Runde, in die nach der Abstimmung umgezogen wird
     Game switchFrom;            // (in der neuen Runde) Herkunft
     boolean paused;
+    // Private Runden (Keks-Duell, Tutorial), Bots, eigene Maps, Clan-Kriege
+    boolean privateGame;
+    final Set<UUID> invited = new HashSet<>();
+    Tutorial tutorial;
+    final List<Bot> bots = new ArrayList<>();
+    private final Map<UUID, Bot> botDamager = new HashMap<>();
+    private final Map<UUID, Long> botDamageAt = new HashMap<>();
+    de.crafterteam.cookies.map.CustomMap customMap;
+    private int waitSeconds;
+    private TextDisplay lobbyHolo;
+    final Map<TeamColor, de.crafterteam.cookies.net.LobbyDb.Clan> clanTeams = new LinkedHashMap<>();
+    private final List<String> sourceKinds = new ArrayList<>();
+    private final Map<UUID, Integer> musicAt = new HashMap<>();
     private int replayTicks;
     private int countdown;
     private int seconds;
@@ -126,6 +146,11 @@ public final class Game {
 
     /** Neue Welt (Landschaft) anlegen; Chunks werden asynchron geladen, danach Bauten & NPCs. */
     static Game create(CookiesPlugin plugin, int id, Variant v) {
+        if (v.custom() != null) {
+            de.crafterteam.cookies.map.CustomMap cm = de.crafterteam.cookies.map.CustomMap.load(plugin, v.custom());
+            if (cm != null && de.crafterteam.cookies.map.CustomMap.exists(plugin, v.custom())) return createCustom(plugin, id, v, cm);
+            plugin.getLogger().warning("Eigene Map " + v.custom() + " fehlt – generiere stattdessen eine Landschaft.");
+        }
         String name = WORLD_PREFIX + id;
         TerrainGenerator gen = new TerrainGenerator(v.theme(), v.teams(), java.util.concurrent.ThreadLocalRandom.current().nextLong());
         World w = new WorldCreator(name).generator(gen).createWorld();
@@ -169,11 +194,69 @@ public final class Game {
         return g;
     }
 
+    /** Eigene Map aus dem Editor: leere Welt, Blöcke aus der .cmap einfügen, dann bauen. */
+    private static Game createCustom(CookiesPlugin plugin, int id, Variant v, de.crafterteam.cookies.map.CustomMap cm) {
+        World w = new WorldCreator(WORLD_PREFIX + id).generator(new de.crafterteam.cookies.map.VoidGenerator()).createWorld();
+        if (w == null) throw new IllegalStateException("Welt konnte nicht erstellt werden");
+        w.setAutoSave(false);
+        w.setDifficulty(Difficulty.NORMAL);
+        w.setGameRule(org.bukkit.GameRules.ADVANCE_TIME, false);
+        w.setGameRule(org.bukkit.GameRules.ADVANCE_WEATHER, false);
+        w.setGameRule(org.bukkit.GameRules.SPAWN_MOBS, false);
+        w.setGameRule(org.bukkit.GameRules.SPAWN_MONSTERS, false);
+        w.setGameRule(org.bukkit.GameRules.RANDOM_TICK_SPEED, 0);
+        w.setGameRule(org.bukkit.GameRules.FIRE_SPREAD_RADIUS_AROUND_PLAYER, 0);
+        w.setGameRule(org.bukkit.GameRules.SHOW_ADVANCEMENT_MESSAGES, false);
+        w.setGameRule(org.bukkit.GameRules.IMMEDIATE_RESPAWN, true);
+        w.setGameRule(org.bukkit.GameRules.NATURAL_HEALTH_REGENERATION, true);
+        w.setGameRule(org.bukkit.GameRules.MOB_GRIEFING, false);
+        w.setGameRule(org.bukkit.GameRules.BLOCK_DROPS, false);
+        w.setTime(cm.theme.time());
+        w.setStorm(false);
+        int border = cm.radius();
+        w.getWorldBorder().setCenter(0.5, 0.5);
+        w.getWorldBorder().setSize(border * 2.0);
+        w.getWorldBorder().setWarningDistance(4);
+        Game g = new Game(plugin, w, v);
+        g.customMap = cm;
+        g.tickTask = Bukkit.getScheduler().runTaskTimer(plugin, g::safeTick, 1L, 1L);
+        int cr = (border >> 4) + 1;
+        List<java.util.concurrent.CompletableFuture<org.bukkit.Chunk>> fs = new ArrayList<>();
+        for (int cx = -cr; cx <= cr; cx++)
+            for (int cz = -cr; cz <= cr; cz++)
+                fs.add(w.getChunkAtAsync(cx, cz, true).thenApply(c -> {
+                    c.addPluginChunkTicket(plugin);
+                    return c;
+                }));
+        java.util.concurrent.CompletableFuture.allOf(fs.toArray(java.util.concurrent.CompletableFuture[]::new))
+                .whenComplete((ok, err) -> Bukkit.getScheduler().runTask(plugin, () -> {
+                    if (g.destroyed) return;
+                    de.crafterteam.cookies.map.Schematic.paste(plugin, w, de.crafterteam.cookies.map.CustomMap.blocks(plugin, cm.name), g::finishBuild);
+                }));
+        return g;
+    }
+
     private void finishBuild() {
         if (destroyed || ready) return;
         long t0 = System.currentTimeMillis();
         List<TeamColor> colors = new ArrayList<>(List.of(TeamColor.values()).subList(0, Math.min(variant.teams(), TeamColor.values().length)));
-        layout = MapGenerator.build(world, variant.theme(), colors);
+        layout = customMap != null ? customMap.toLayout(world, colors) : MapGenerator.build(world, variant.theme(), colors);
+        // Art jeder Keks-Quelle (Mitte nur einmal als große Quelle)
+        boolean center = false;
+        for (int i = 0; i < layout.gold.size(); i++) {
+            if (layout.custom) {
+                sourceKinds.add(i < layout.goldKind.size() ? layout.goldKind.get(i) : "glade");
+                continue;
+            }
+            int[] gp = layout.gold.get(i);
+            double r = Math.sqrt((double) gp[0] * gp[0] + (double) gp[2] * gp[2]);
+            String kind = r < 2 ? "center" : r < 8 ? "ring" : "glade";
+            if (kind.equals("center")) {
+                if (center) kind = "skip";
+                center = true;
+            }
+            sourceKinds.add(kind);
+        }
         for (MapGenerator.Base b : layout.bases) {
             TeamState ts = new TeamState(b.color, b);
             ts.bar = BossBar.bossBar(Component.empty(), 0f, BossBar.Color.YELLOW, BossBar.Overlay.NOTCHED_10);
@@ -185,11 +268,23 @@ public final class Game {
         }
         buildIndex();
         spawnNpcs();
+        if (plugin.getConfig().getBoolean("holograms.waiting-lobby", true) && !privateGame) {
+            Location l = lobbyLocation().add(0, 2.8, -6);
+            lobbyHolo = de.crafterteam.cookies.lobby.Holograms.spawn(l);
+            lobbyHolo.text(Msg.mm(plugin.holograms().renderCycle()));
+        }
         ready = true;
         plugin.getLogger().info("Map fertig: " + variant.name() + " (" + (System.currentTimeMillis() - t0) + " ms Bauzeit)");
         for (UUID id : new ArrayList<>(pending)) {
             Player p = Bukkit.getPlayer(id);
-            if (p != null && plugin.games().get(p) == null) join(p);
+            if (p == null) continue;
+            Game other = plugin.games().get(p);
+            // Eingeladene (Duell/Tutorial) verlassen dafür ihre Wartelobby
+            if (other != null && other != this && invited.contains(id) && (other.state == State.WAITING || other.state == State.COUNTDOWN)) {
+                other.leave(p, false);
+                other = null;
+            }
+            if (other == null) join(p);
         }
         pending.clear();
         if (switchFrom != null) {
@@ -206,7 +301,41 @@ public final class Game {
     }
 
     int timeLimitSeconds() {
+        if (tutorial()) return 0;
+        if (duel()) return plugin.getConfig().getInt("duel.time-limit-minutes", 10) * 60;
         return (rush() ? plugin.getConfig().getInt("rush.time-limit-minutes", 15) : plugin.getConfig().getInt("time-limit-minutes", 30)) * 60;
+    }
+
+    public boolean duel() {
+        return variant.mode() == Mode.DUEL;
+    }
+
+    public boolean tutorial() {
+        return variant.mode() == Mode.TUTORIAL;
+    }
+
+    public boolean isPrivate() {
+        return privateGame;
+    }
+
+    /** Mitte der großen Keks-Quelle (für Bots & Tutorial). */
+    Location centerSource() {
+        if (layout == null) return lobbyLocation();
+        if (!layout.custom) return new Location(world, 0.5, MapGenerator.Y + 3, 0.5);
+        for (int i = 0; i < layout.gold.size(); i++) {
+            int[] gp = layout.gold.get(i);
+            if (i < sourceKinds.size() && sourceKinds.get(i).equals("center")) return new Location(world, gp[0] + 0.5, gp[1] + 1, gp[2] + 0.5);
+        }
+        int[] gp = layout.gold.isEmpty() ? new int[]{0, MapGenerator.Y, 0} : layout.gold.getFirst();
+        return new Location(world, gp[0] + 0.5, gp[1] + 1, gp[2] + 0.5);
+    }
+
+    /** Scoreboard-Team-Eintrag (Spieler-Name oder Entity-UUID). */
+    void teamEntry(TeamColor c, String entry, boolean add) {
+        org.bukkit.scoreboard.Team st = board.getTeam(c.name());
+        if (st == null) return;
+        if (add) st.addEntry(entry);
+        else st.removeEntry(entry);
     }
 
     // ── Kartenabstimmung ─────────────────────────────────────────────
@@ -228,6 +357,7 @@ public final class Game {
 
     private void resolveVote() {
         votingDone = true;
+        if (privateGame) return;
         List<Variant> all = plugin.games().variants();
         Variant best = variant;
         if (forcedVariant != null) {
@@ -331,6 +461,7 @@ public final class Game {
     }
 
     public Location lobbyLocation() {
+        if (layout != null && layout.lobby != null) return layout.lobby.clone();
         return new Location(world, 0.5, MapGenerator.LOBBY_Y + 1, 0.5);
     }
 
@@ -497,7 +628,7 @@ public final class Game {
         snapshots.put(p.getUniqueId(), PlayerSnapshot.capture(p));
         PlayerSnapshot.reset(p);
         p.setScoreboard(board);
-        if (state == State.RUNNING || state == State.ENDING || playerCount() >= maxPlayers()) {
+        if (state == State.RUNNING || state == State.ENDING || playerCount() >= maxPlayers() || (privateGame && !invited.contains(p.getUniqueId()))) {
             spectate(p);
             return;
         }
@@ -507,6 +638,13 @@ public final class Game {
         hideSpectatorsFrom(p);
         plugin.levels().applyTabName(p);
         broadcast("<txt>" + Msg.esc(p.getName()) + " <mut>ist beigetreten <dim>(" + playerCount() + "/" + maxPlayers() + ")");
+        if (!privateGame) {
+            int open = plugin.quests().openDaily(p);
+            if (open > 0) Msg.send(p, "<acc>" + open + " Tagesquest" + (open > 1 ? "s" : "") + " offen <dim>– <mut>Buch in Slot 4 <dim>(/cookies quests)");
+            de.crafterteam.cookies.stats.Stats.Entry se = plugin.stats().get(p.getUniqueId());
+            if (se == null || (se.get("games") == 0 && se.get("tutorial_done") == 0))
+                Msg.send(p, "<pri>Neu bei Cookies? <click:run_command:'/cookies tutorial'><hover:show_text:'Tutorial starten'><acc><bold>[Tutorial starten]</bold></hover></click> <mut>– in 3 Minuten alles gelernt.");
+        }
         updateBoard();
     }
 
@@ -645,12 +783,16 @@ public final class Game {
         boolean wasSpectator = spectators.contains(id) || p.isInvisible();
         if (wasSpectator) unSpectate(p);
         features.hideBossBar(p);
+        if (musicAt.remove(id) != null) de.crafterteam.cookies.util.Sfx.stopMusic(p);
+        if (tutorial != null && tutorial.player.equals(id)) tutorial.stop();
         p.playerListName(null);
         if (teleport) snap.restore(p, plugin.lobby());
         else snap.restoreHere(p);
         if (state == State.RUNNING && !leaveGrace) checkTeamsLeft();
         spectators.remove(id);
         if (snapshots.isEmpty() && state != State.ENDING && !destroyed) plugin.games().gameEmpty(this);
+        else if (privateGame && !leaveGrace && (state == State.WAITING || state == State.COUNTDOWN) && invited.contains(id) && !destroyed)
+            plugin.games().cancelPrivate(this, Msg.esc(p.getName()) + " hat das Duell verlassen.");
         updateBoard();
     }
 
@@ -668,6 +810,14 @@ public final class Game {
         if (!votingDone) inv.setItem(1, Items.tagged(Material.FILLED_MAP, 1, "vote", "<acc><bold>Map-Abstimmung",
                 "<mut>Landschaft, Teamgröße & Modus wählen"));
         inv.setItem(5, Items.tagged(Material.EMERALD, 1, "cosmetics", "<ok><bold>Kosmetik-Shop", "<mut>Kill-Effekte, Spuren, Siegestänze"));
+        if (!privateGame) {
+            inv.setItem(3, Items.tagged(Material.WRITABLE_BOOK, 1, "quests", "<acc><bold>Quests", "<mut>Tages- & Wochenaufgaben mit Coins"));
+            de.crafterteam.cookies.stats.Stats.Entry se = plugin.stats().get(p.getUniqueId());
+            if (se == null || se.get("tutorial_done") == 0)
+                inv.setItem(7, Items.tagged(Material.LIGHT, 1, "tutorial", "<pri><bold>Tutorial", "<mut>Geführte Proberunde gegen einen Bot"));
+            else
+                inv.setItem(7, Items.tagged(Material.GOLDEN_SWORD, 1, "duel", "<bad><bold>Keks-Duell", "<mut>1 gegen 1 – Warteschlange beitreten"));
+        }
         inv.setItem(8, Items.tagged(Material.RED_BED, 1, "leave", "<bad><bold>Verlassen"));
     }
 
@@ -718,7 +868,7 @@ public final class Game {
             }
             return;
         }
-        if (state == State.RUNNING && ticks % 4 == 0 && plugin.getConfig().getBoolean("cosmetics.trails", true)) {
+        if (state == State.RUNNING && ticks % 4 == 0 && plugin.getConfig().getBoolean("cosmetics.trails", true) && !tutorial()) {
             for (Player p : players()) if (team(p) != null && !respawning.contains(p.getUniqueId()) && p.getVelocity().lengthSquared() > 0.005) Cosmetic.playTrail(plugin, p);
         }
         if (state == State.RUNNING) {
@@ -726,16 +876,45 @@ public final class Game {
                 tickBuilder(t);
                 for (Machine m : t.machines) m.tickBuild();
             }
+            for (Bot b : new ArrayList<>(bots)) b.tick(ticks);
         }
         if (ticks % 20 != 0) return;
+        if (state == State.WAITING || state == State.COUNTDOWN) {
+            tickMusic();
+            if (lobbyHolo != null && ticks % 200 == 0 && lobbyHolo.isValid()) lobbyHolo.text(Msg.mm(plugin.holograms().renderCycle()));
+        }
         switch (state) {
             case WAITING -> {
+                if (privateGame) {
+                    long here = invited.stream().filter(id -> snapshots.containsKey(id)).count();
+                    if (here >= invited.size() && here > 0) {
+                        state = State.COUNTDOWN;
+                        votingDone = true;
+                        forced = true;
+                        countdown = tutorial() ? 3 : plugin.getConfig().getInt("duel.countdown", 10);
+                    }
+                    actionbarAll("<mut>Warte auf deinen Gegner …");
+                    break;
+                }
                 int min = Math.max(1, plugin.getConfig().getInt("players.min", 2));
                 if (playerCount() >= min) {
                     state = State.COUNTDOWN;
                     countdown = plugin.getConfig().getInt("countdown.normal", 60);
+                    waitSeconds = 0;
                     broadcast("<ok>Genug Spieler! <mut>Start in <acc>" + countdown + " s<mut>.");
-                }
+                } else if (botsEnabled() && playerCount() >= 1) {
+                    int need = plugin.getConfig().getInt("bots.wait-seconds", 45);
+                    if (++waitSeconds >= need) {
+                        state = State.COUNTDOWN;
+                        forced = true;
+                        countdown = Math.max(plugin.getConfig().getInt("voting.end-at", 20) + 5, 25);
+                        waitSeconds = 0;
+                        broadcast("<acc>Zu wenige Spieler – <txt>Bots <acc>füllen die leeren Teams auf! <mut>Start in " + countdown + " s.");
+                    } else {
+                        actionbarAll("<mut>Warte auf Spieler <txt>" + playerCount() + "<dim>/" + min + " <dim>| <mut>Bots kommen in <acc>" + (need - waitSeconds) + " s");
+                        break;
+                    }
+                } else waitSeconds = 0;
                 actionbarAll("<mut>Warte auf Spieler <txt>" + playerCount() + "<dim>/" + min);
             }
             case COUNTDOWN -> tickCountdown();
@@ -753,6 +932,11 @@ public final class Game {
 
     private void tickCountdown() {
         int min = Math.max(1, plugin.getConfig().getInt("players.min", 2));
+        if (playerCount() <= 0) {
+            state = State.WAITING;
+            forced = false;
+            return;
+        }
         if (!forced && playerCount() < min) {
             state = State.WAITING;
             broadcast("<bad>Zu wenige Spieler – Start abgebrochen.");
@@ -774,7 +958,7 @@ public final class Game {
             if (countdown <= 5 || countdown % 10 == 0) {
                 p.showTitle(Title.title(Msg.mm("<acc><bold>" + countdown), Msg.mm("<mut>" + Msg.esc(variant.name())),
                         Title.Times.times(Duration.ZERO, Duration.ofMillis(900), Duration.ofMillis(200))));
-                p.playSound(p.getLocation(), Sound.BLOCK_NOTE_BLOCK_HAT, 1f, 1f);
+                de.crafterteam.cookies.util.Sfx.TICK.play(p);
             }
         }
         actionbarAll("<mut>Start in <acc>" + countdown + " s <dim>| <txt>" + Msg.esc(variant.name()));
@@ -807,22 +991,68 @@ public final class Game {
                     }
                 }
             }
+            // Clan-Teams: Clan-Mitglieder zusammen, solange Platz ist
+            de.crafterteam.cookies.net.LobbyDb.Clan clan = plugin.getConfig().getBoolean("clan-wars.enabled", true) ? plugin.lobbyDb().clan(p.getUniqueId()) : null;
+            if (target == null && clan != null) {
+                for (Player o : all) {
+                    de.crafterteam.cookies.net.LobbyDb.Clan oc = plugin.lobbyDb().clan(o.getUniqueId());
+                    if (o.equals(p) || oc == null || !oc.id().equals(clan.id())) continue;
+                    TeamState ot = team(o);
+                    if (ot != null && ot.members.size() < variant.teamSize()) {
+                        target = ot;
+                        break;
+                    }
+                }
+            }
             if (target == null) target = teams.values().stream().min(Comparator.comparingInt(t -> t.members.size())).orElseThrow();
             assign(p, target);
         }
-        MapGenerator.removeLobby(world);
+        if (customMap == null) MapGenerator.removeLobby(world);
+        if (lobbyHolo != null) lobbyHolo.remove();
+        lobbyHolo = null;
+        detectClanWar();
+        // Bots füllen leere Teams (Tutorial: ein passiver Gegner)
+        if (tutorial()) {
+            for (TeamState t : teams.values()) if (t.members.isEmpty()) addBot(t, true);
+        } else if (botsEnabled() && !duel() && plugin.getConfig().getBoolean("bots.fill-empty-teams", true)) {
+            int max = plugin.getConfig().getInt("bots.max", 4), added = 0;
+            for (TeamState t : teams.values()) {
+                if (added >= max) break;
+                if (!t.members.isEmpty()) continue;
+                addBot(t, false);
+                added++;
+            }
+            if (added > 0) broadcast("<mut>" + added + " Bot" + (added > 1 ? "s spielen" : " spielt") + " mit. <dim>(Bot-Runden zählen nicht fürs Ranked)");
+        }
         for (Player p : all) {
             TeamState t = team(p);
             p.setLevel(0);
             spawn(p, t);
-            p.showTitle(Title.title(Msg.mm("<logo>"), Msg.mm("<mut>Fülle euren Cube als Erste mit Keksen!"),
+            if (musicAt.remove(p.getUniqueId()) != null) de.crafterteam.cookies.util.Sfx.stopMusic(p);
+            p.showTitle(Title.title(Msg.mm(tutorial() ? "<pri><bold>Tutorial" : duel() ? "<bad><bold>Keks-Duell" : "<logo>"),
+                    Msg.mm("<mut>Fülle euren Cube als Erste mit Keksen!"),
                     Title.Times.times(Duration.ofMillis(300), Duration.ofSeconds(3), Duration.ofMillis(600))));
-            p.playSound(p.getLocation(), Sound.ENTITY_ENDER_DRAGON_GROWL, 0.5f, 1.4f);
+            de.crafterteam.cookies.util.Sfx.START.play(p);
             p.showBossBar(t.bar);
+            if (tutorial()) continue;
             plugin.stats().add(p.getUniqueId(), p.getName(), "games", 1);
             plugin.levels().xp(p, 10);
             plugin.ranked().check(p);
             plugin.coins().earn(p, plugin.getConfig().getLong("coins.game", 10));
+            plugin.quests().progress(p, de.crafterteam.cookies.stats.Quests.Type.PLAY, 1);
+            if (duel()) {
+                plugin.stats().add(p.getUniqueId(), p.getName(), "duels", 1);
+                plugin.quests().progress(p, de.crafterteam.cookies.stats.Quests.Type.DUEL, 1);
+            }
+        }
+        if (tutorial()) {
+            Player tp = all.isEmpty() ? null : all.getFirst();
+            if (tp != null) {
+                tutorial = new Tutorial(this, tp.getUniqueId());
+                tutorial.begin();
+            }
+            for (TeamState t : teams.values()) updateBar(t);
+            return;
         }
         features.start();
         Bukkit.getScheduler().runTaskLater(plugin, () -> {
@@ -942,7 +1172,8 @@ public final class Game {
         int limit = timeLimitSeconds();
         tickSpawners();
         int cap = plugin.getConfig().getInt("machines.storage", 96);
-        features.second();
+        if (tutorial != null) tutorial.second();
+        else features.second();
         if (state != State.RUNNING) return;
         for (TeamState t : teams.values()) {
             double speed = (1 + 0.25 * t.level(Upgrade.MACHINE_SPEED)) * features.machineBoost * (rush() ? 2 : 1);
@@ -970,7 +1201,7 @@ public final class Game {
             int left = limit - seconds;
             if (left == 300 || left == 60 || left == 10) broadcast("<acc>Noch " + (left >= 60 ? left / 60 + " Minute" + (left >= 120 ? "n" : "") : left + " Sekunden") + "!");
             if (left <= 0) {
-                TeamState best = teams.values().stream().filter(x -> !x.members.isEmpty())
+                TeamState best = teams.values().stream().filter(x -> !x.members.isEmpty() || !x.bots.isEmpty())
                         .max(Comparator.comparingInt((TeamState x) -> x.filled).thenComparingInt(x -> x.account)).orElse(null);
                 end(best, "<mut>Zeit abgelaufen – der vollste Cube gewinnt.");
             }
@@ -985,18 +1216,14 @@ public final class Game {
     private void tickSpawners() {
         if (spawnerKey == null) spawnerKey = new org.bukkit.NamespacedKey(plugin, "spawner");
         int speed = features.spawnerBoost * (rush() ? 2 : 1);
-        boolean centerDone = false;
-        for (int[] gp : layout.gold) {
-            double r = Math.sqrt((double) gp[0] * gp[0] + (double) gp[2] * gp[2]);
-            String kind = r < 2 ? "center" : r < 8 ? "ring" : "glade";
-            if (kind.equals("center")) {
-                if (centerDone) continue;   // die 3×3-Mitte ist eine große Quelle
-                centerDone = true;
-            }
+        for (int gi = 0; gi < layout.gold.size(); gi++) {
+            int[] gp = layout.gold.get(gi);
+            String kind = gi < sourceKinds.size() ? sourceKinds.get(gi) : "glade";
+            if (kind.equals("skip")) continue;   // die 3×3-Mitte ist eine große Quelle
             int interval = Math.max(1, plugin.getConfig().getInt("spawners." + kind + ".interval", kind.equals("center") ? 3 : kind.equals("ring") ? 5 : 8) / speed);
             if (seconds % interval != 0) continue;
             int amount = plugin.getConfig().getInt("spawners." + kind + ".amount", kind.equals("center") ? 3 : 1);
-            Location at = kind.equals("center") ? new Location(world, 0.5, MapGenerator.Y + 3.1, 0.5)
+            Location at = kind.equals("center") && !layout.custom ? new Location(world, 0.5, MapGenerator.Y + 3.1, 0.5)
                     : new Location(world, gp[0] + 0.5, gp[1] + 1.1, gp[2] + 0.5);
             // Nicht endlos stapeln: max. 64 liegende Kekse pro Quelle
             int lying = 0;
@@ -1025,6 +1252,7 @@ public final class Game {
     void pickedUp(Player p, org.bukkit.entity.Item item) {
         if (spawnerKey == null || !item.getPersistentDataContainer().has(spawnerKey)) return;
         int n = item.getItemStack().getAmount();
+        de.crafterteam.cookies.util.Sfx.PICKUP.play(p);
         earned(p, n);
         achieve(p, Achievement.FIRST_GOLD, 1);
         achieve(p, Achievement.GOLD_DIGGER, n);
@@ -1073,12 +1301,13 @@ public final class Game {
                     m.updateLabel();
                     Items.giveCookies(p, got);
                     if (blocks > 0) Items.give(p, Items.cookieBlock(blocks));
-                    p.playSound(pl, Sound.ENTITY_ITEM_PICKUP, 0.8f, 1.2f);
+                    de.crafterteam.cookies.util.Sfx.PICKUP.play(p);
                     earned(p, got);
                     if (t != pt) {
                         teamMessage(t, "<bad>⚠ " + pt.color.tag() + Msg.esc(p.getName()) + " <bad>klaut aus eurer " + m.type.displayName() + "! <dim>(" + got + " Kekse)");
-                        for (Player o : members(t)) o.playSound(o.getLocation(), Sound.BLOCK_NOTE_BLOCK_BASS, 1f, 0.6f);
+                        for (Player o : members(t)) de.crafterteam.cookies.util.Sfx.STEAL.play(o);
                         achieve(p, Achievement.THIEF, 1);
+                        quest(p, de.crafterteam.cookies.stats.Quests.Type.STEAL, got);
                     }
                 }
             }
@@ -1105,7 +1334,7 @@ public final class Game {
             t.queue--;
             t.filled++;
             world.spawnParticle(Particle.ITEM, b.getLocation().add(0.5, 0.5, 0.5), 6, 0.3, 0.3, 0.3, 0.05, new ItemStack(Material.COOKIE));
-            world.playSound(b.getLocation(), Sound.BLOCK_MUD_BRICKS_PLACE, 0.6f, 1.2f);
+            de.crafterteam.cookies.util.Sfx.CUBE.play(world, b.getLocation());
             if (t.helper != null) t.helper.swingMainHand();
             cubeChanged(t);
             return;
@@ -1128,7 +1357,8 @@ public final class Game {
 
     /** Bäcker: Kekse für n Cube-Blöcke bezahlen. */
     int costPerBlock(TeamState t) {
-        int base = rush() ? plugin.getConfig().getInt("rush.cost-per-block", 2) : plugin.getConfig().getInt("cube.cost-per-block", 4);
+        int base = duel() ? plugin.getConfig().getInt("duel.cost-per-block", 2)
+                : rush() ? plugin.getConfig().getInt("rush.cost-per-block", 2) : plugin.getConfig().getInt("cube.cost-per-block", 4);
         return Math.max(1, base - t.level(Upgrade.DISCOUNT) - features.cubeDiscount);
     }
 
@@ -1142,6 +1372,12 @@ public final class Game {
         int[] rs = roundStats.get(p.getUniqueId());
         if (rs != null) rs[2] += cookies;
         plugin.stats().add(p.getUniqueId(), p.getName(), "cookies", cookies);
+        quest(p, de.crafterteam.cookies.stats.Quests.Type.COLLECT, cookies);
+    }
+
+    /** Quest-Fortschritt (nicht im Tutorial). */
+    void quest(Player p, de.crafterteam.cookies.stats.Quests.Type type, int amount) {
+        if (!tutorial()) plugin.quests().progress(p, type, amount);
     }
 
     // ── Fortschritte ─────────────────────────────────────────────────
@@ -1181,6 +1417,10 @@ public final class Game {
         Long at = lastDamageAt.remove(p.getUniqueId());
         UUID killerId = lastDamager.remove(p.getUniqueId());
         if (at != null && killerId != null && System.currentTimeMillis() - at < 12_000) killer = Bukkit.getPlayer(killerId);
+        Bot botKiller = null;
+        Long bAt = botDamageAt.remove(p.getUniqueId());
+        Bot bk = botDamager.remove(p.getUniqueId());
+        if (killer == null && bAt != null && bk != null && System.currentTimeMillis() - bAt < 8_000) botKiller = bk;
         int cookies = Items.take(p, Items.COOKIE, Integer.MAX_VALUE);
         int blocks = Items.take(p, Items.COOKIE_BLOCK, Integer.MAX_VALUE);
         Location deathLoc = p.getLocation();
@@ -1192,7 +1432,8 @@ public final class Game {
             Items.giveCookies(killer, reward + (voidDeath ? cookies : 0));
             if (voidDeath && blocks > 0) Items.give(killer, Items.cookieBlock(blocks));
             earned(killer, reward);
-            killer.playSound(killer.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 1f, 1.2f);
+            de.crafterteam.cookies.util.Sfx.KILL.play(killer);
+            quest(killer, de.crafterteam.cookies.stats.Quests.Type.KILLS, 1);
             Cosmetic.playKill(plugin, killer, deathLoc);
             plugin.coins().earn(killer, plugin.getConfig().getLong("coins.kill", 2));
             int[] ks = roundStats.get(killer.getUniqueId());
@@ -1202,6 +1443,9 @@ public final class Game {
             achieve(killer, Achievement.HUNTER, 1);
             broadcast(t.color.tag() + Msg.esc(p.getName()) + " <mut>wurde von " + team(killer).color.tag() + Msg.esc(killer.getName())
                     + " <mut>" + (voidDeath ? "ins Leere gestoßen" : "vernascht") + (cookies > 0 ? " <dim>(" + cookies + " 🍪)" : "") + "<mut>.");
+        } else if (botKiller != null) {
+            if (voidDeath) botKiller.carried += cookies;
+            broadcast(t.color.tag() + Msg.esc(p.getName()) + " <mut>wurde von " + botKiller.display() + " <mut>" + (voidDeath ? "ins Leere gestoßen" : "vernascht") + ".");
         } else {
             broadcast(t.color.tag() + Msg.esc(p.getName()) + " <mut>" + (voidDeath ? "ist ins Leere gefallen" : "ist gestorben") + ".");
         }
@@ -1233,9 +1477,10 @@ public final class Game {
     }
 
     private void checkTeamsLeft() {
-        List<TeamState> alive = teams.values().stream().filter(t -> !t.members.isEmpty() || rejoinTeam.containsValue(t.color)).toList();
-        if (alive.size() == 1 && state == State.RUNNING) end(alive.getFirst(), "<mut>Alle anderen Teams haben aufgegeben.");
-        else if (alive.isEmpty()) end(null, "<mut>Niemand mehr da.");
+        List<TeamState> alive = teams.values().stream().filter(t -> !t.members.isEmpty() || rejoinTeam.containsValue(t.color) || !t.bots.isEmpty()).toList();
+        boolean humans = !playerTeam.isEmpty() || !rejoinTeam.isEmpty();
+        if (!humans) end(null, "<mut>Niemand mehr da.");
+        else if (alive.size() == 1 && state == State.RUNNING) end(alive.getFirst(), "<mut>Alle anderen Teams haben aufgegeben.");
     }
 
     // ── Ende ─────────────────────────────────────────────────────────
@@ -1245,6 +1490,8 @@ public final class Game {
         state = State.ENDING;
         winner = win == null ? null : win.color;
         features.stop();
+        for (Bot b : bots) b.remove();
+        if (tutorial != null) tutorial.stop();
         if (plugin.isEnabled()) plugin.games().lobby();   // nächste Runde schon generieren
         broadcast(reason);
         for (Player p : players()) {
@@ -1253,8 +1500,12 @@ public final class Game {
             p.showTitle(Title.title(Msg.mm(win == null ? "<mut>Unentschieden" : won ? "<acc><bold>Gewonnen!" : "<bad><bold>Verloren"),
                     Msg.mm(win == null ? "" : "Team " + win.color.colored() + " <mut>gewinnt"),
                     Title.Times.times(Duration.ofMillis(300), Duration.ofSeconds(4), Duration.ofSeconds(1))));
-            p.playSound(p.getLocation(), won ? Sound.UI_TOAST_CHALLENGE_COMPLETE : Sound.ENTITY_VILLAGER_NO, 1f, 1f);
-            if (t != null) {
+            (won ? de.crafterteam.cookies.util.Sfx.WIN : de.crafterteam.cookies.util.Sfx.LOSE).play(p);
+            if (t != null && !tutorial()) {
+                if (won) {
+                    quest(p, de.crafterteam.cookies.stats.Quests.Type.WIN, 1);
+                    if (duel()) plugin.stats().add(p.getUniqueId(), p.getName(), "duel_wins", 1);
+                }
                 plugin.stats().add(p.getUniqueId(), p.getName(), won ? "wins" : "losses", 1);
                 int[] rs = roundStats.get(p.getUniqueId());
                 plugin.levels().xp(p, (won ? 50 : 15) + (rs == null ? 0 : rs[3]));
@@ -1268,11 +1519,15 @@ public final class Game {
         order.sort(Comparator.comparingInt((TeamState t) -> t == win ? Integer.MIN_VALUE : -t.filled));
         List<List<Player>> placement = new ArrayList<>();
         for (TeamState t : order) placement.add(members(t));
-        Map<UUID, Integer> elo = plugin.ranked().apply(placement);
+        String eloKey = duel() ? "duel_elo" : "elo";
+        boolean ranked = bots.isEmpty() && !tutorial() && (!privateGame || duel());
+        Map<UUID, Integer> elo = ranked ? plugin.ranked().apply(placement, eloKey) : Map.of();
+        if (!ranked && !tutorial() && !bots.isEmpty()) broadcast("<dim>Bot-Runde – kein Ranked.");
+        if (ranked) settleClanWar(order, win);
         for (Player p : players()) {
             Integer d = elo.get(p.getUniqueId());
-            if (d != null) Msg.send(p, "<mut>Elo: <txt>" + plugin.ranked().elo(p.getUniqueId()) + " <dim>(" + (d >= 0 ? "<ok>+" : "<bad>") + d + "<dim>) "
-                    + de.crafterteam.cookies.stats.Ranked.tier(plugin.ranked().elo(p.getUniqueId())).colored());
+            if (d != null) Msg.send(p, "<mut>" + (duel() ? "Duell-Elo" : "Elo") + ": <txt>" + plugin.ranked().elo(p.getUniqueId(), eloKey) + " <dim>("
+                    + (d >= 0 ? "<ok>+" : "<bad>") + d + "<dim>) " + de.crafterteam.cookies.stats.Ranked.tier(plugin.ranked().elo(p.getUniqueId(), eloKey)).colored());
             if (win != null && team(p) == win) {
                 plugin.coins().earn(p, plugin.getConfig().getLong("coins.win", 50));
                 Cosmetic.playWin(plugin, p);
@@ -1376,10 +1631,135 @@ public final class Game {
         }
     }
 
+    // ── Bots ─────────────────────────────────────────────────────────
+
+    boolean botsEnabled() {
+        return plugin.getConfig().getBoolean("bots.enabled", true) && !privateGame;
+    }
+
+    void addBot(TeamState t, boolean passive) {
+        List<String> free = new ArrayList<>(Bot.NAMES);
+        for (Bot b : bots) free.remove(b.name);
+        String name = free.isEmpty() ? "Bot" + (bots.size() + 1) : free.get(java.util.concurrent.ThreadLocalRandom.current().nextInt(free.size()));
+        Bot b = new Bot(this, t, name, passive);
+        bots.add(b);
+        t.bots.add(b);
+        b.spawn();
+    }
+
+    Bot bot(org.bukkit.entity.Entity e) {
+        for (Bot b : bots) if (b.body != null && b.body.getUniqueId().equals(e.getUniqueId())) return b;
+        return null;
+    }
+
+    void botHit(Player victim, Bot by) {
+        botDamager.put(victim.getUniqueId(), by);
+        botDamageAt.put(victim.getUniqueId(), System.currentTimeMillis());
+    }
+
+    /** Bot besiegt (Killer kann null sein). */
+    void botKilled(Bot b, Player killer, int lostCookies) {
+        if (killer != null && team(killer) != null) {
+            int reward = plugin.getConfig().getInt("kill-reward", 3);
+            Items.giveCookies(killer, reward);
+            earned(killer, reward);
+            de.crafterteam.cookies.util.Sfx.KILL.play(killer);
+            Cosmetic.playKill(plugin, killer, killer.getLocation());
+            int[] ks = roundStats.get(killer.getUniqueId());
+            if (ks != null) ks[0]++;
+            broadcast(b.display() + " <mut>wurde von " + team(killer).color.tag() + Msg.esc(killer.getName()) + " <mut>vernascht"
+                    + (lostCookies > 0 ? " <dim>(" + lostCookies + " 🍪)" : "") + "<mut>.");
+        } else {
+            broadcast(b.display() + " <mut>ist gestorben.");
+        }
+    }
+
+    // ── Clan-Kriege ──────────────────────────────────────────────────
+
+    /** Bestehen mind. 2 Teams komplett aus je einem (anderen) Clan → Clan-Krieg. */
+    private void detectClanWar() {
+        clanTeams.clear();
+        if (!plugin.getConfig().getBoolean("clan-wars.enabled", true) || !plugin.lobbyDb().clansAvailable() || privateGame && !duel()) return;
+        int min = plugin.getConfig().getInt("clan-wars.min-members", 2);
+        for (TeamState t : teams.values()) {
+            if (t.members.size() < Math.min(min, variant.teamSize())) continue;
+            de.crafterteam.cookies.net.LobbyDb.Clan c = null;
+            boolean same = true;
+            for (UUID id : t.members) {
+                de.crafterteam.cookies.net.LobbyDb.Clan pc = plugin.lobbyDb().clan(id);
+                if (pc == null || (c != null && !c.id().equals(pc.id()))) {
+                    same = false;
+                    break;
+                }
+                c = pc;
+            }
+            if (same && c != null) clanTeams.put(t.color, c);
+        }
+        java.util.Set<String> distinct = new java.util.HashSet<>();
+        for (de.crafterteam.cookies.net.LobbyDb.Clan c : clanTeams.values()) distinct.add(c.id());
+        if (distinct.size() < 2) {
+            clanTeams.clear();
+            return;
+        }
+        StringBuilder sb = new StringBuilder();
+        for (Map.Entry<TeamColor, de.crafterteam.cookies.net.LobbyDb.Clan> e : clanTeams.entrySet())
+            sb.append(sb.isEmpty() ? "" : " <mut>vs ").append(e.getKey().tag()).append("[").append(Msg.esc(e.getValue().tag())).append("]");
+        broadcast("<bad><bold>⚔ Clan-Krieg!</bold> " + sb + " <dim>– der Sieg zählt für die Clan-Rangliste.");
+    }
+
+    private void settleClanWar(List<TeamState> order, TeamState win) {
+        if (clanTeams.size() < 2) return;
+        List<de.crafterteam.cookies.net.LobbyDb.Clan> placement = new ArrayList<>();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (TeamState t : order) {
+            de.crafterteam.cookies.net.LobbyDb.Clan c = clanTeams.get(t.color);
+            if (c != null && seen.add(c.id())) placement.add(c);
+        }
+        if (placement.size() < 2) return;
+        de.crafterteam.cookies.net.LobbyDb.Clan first = win != null ? clanTeams.get(win.color) : null;
+        long coins = plugin.getConfig().getLong("clan-wars.win-coins", 25);
+        if (first != null && coins > 0) for (Player p : members(win)) plugin.coins().give(p, coins);
+        List<Player> audience = players();
+        plugin.lobbyDb().clanResult(placement, plugin.getConfig().getDouble("clan-wars.k-factor", 24), deltas -> {
+            StringBuilder sb = new StringBuilder();
+            for (de.crafterteam.cookies.net.LobbyDb.Clan c : placement) {
+                Integer d = deltas.get(c.id());
+                if (d == null) continue;
+                sb.append(sb.isEmpty() ? "" : "<dim>, ").append("<txt>[").append(Msg.esc(c.tag())).append("] ").append(d >= 0 ? "<ok>+" : "<bad>").append(d);
+            }
+            for (Player p : audience) if (p.isOnline()) Msg.send(p, "<bad><bold>Clan-Krieg</bold> <mut>Clan-Elo: " + sb);
+        });
+        if (first != null) broadcast("<bad><bold>⚔</bold> <txt>[" + Msg.esc(first.tag()) + "] " + Msg.esc(first.name()) + " <mut>gewinnt den Clan-Krieg!"
+                + (coins > 0 ? " <ok>+" + coins + " Coins" : ""));
+    }
+
+    // ── Lobby-Musik ──────────────────────────────────────────────────
+
+    private void tickMusic() {
+        int len = plugin.getConfig().getInt("music.length-seconds", 34);
+        for (Player p : players()) {
+            if (spectators.contains(p.getUniqueId())) continue;
+            Integer at = musicAt.get(p.getUniqueId());
+            int now = ticks / 20;
+            if (at != null && now - at < len) continue;
+            if (de.crafterteam.cookies.util.Sfx.music(p)) musicAt.put(p.getUniqueId(), now);
+        }
+    }
+
+    public void toggleMusic(Player p, boolean on) {
+        if (!on) {
+            musicAt.remove(p.getUniqueId());
+            de.crafterteam.cookies.util.Sfx.stopMusic(p);
+        }
+    }
+
     /** Welt aufräumen. Spieler müssen vorher verteilt sein. */
     void destroy() {
         destroyed = true;
         features.stop();
+        for (Bot b : bots) b.remove();
+        if (tutorial != null) tutorial.stop();
+        if (lobbyHolo != null) lobbyHolo.remove();
         if (tickTask != null) tickTask.cancel();
         for (TeamState t : teams.values()) {
             for (Player p : members(t)) p.hideBossBar(t.bar);
@@ -1428,7 +1808,7 @@ public final class Game {
                 lines.add("  ");
                 teams.values().stream().sorted(Comparator.comparingInt((TeamState t) -> -t.filled)).forEach(t ->
                         lines.add(t.color.tag() + "■ <txt>" + t.color.displayName() + " <dim>" + Msg.bar(t.progress(), 8, "acc") + " <txt>" + t.percent() + "%"
-                                + (t.members.isEmpty() ? " <bad>✘" : "")));
+                                + (t.members.isEmpty() && t.bots.isEmpty() ? " <bad>✘" : !t.bots.isEmpty() && t.members.isEmpty() ? " <dim>[Bot]" : "")));
             }
         }
         lines.add("   ");

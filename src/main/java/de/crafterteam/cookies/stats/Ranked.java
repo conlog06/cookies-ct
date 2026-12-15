@@ -71,8 +71,13 @@ public final class Ranked {
     }
 
     public int elo(UUID id) {
+        return elo(id, "elo");
+    }
+
+    /** key: "elo" (Teams) oder "duel_elo" (Keks-Duell). */
+    public int elo(UUID id, String key) {
         Stats.Entry e = plugin.stats().get(id);
-        int v = e == null ? 0 : e.get("elo");
+        int v = e == null ? 0 : e.get(key);
         return v <= 0 ? START : v;
     }
 
@@ -97,6 +102,9 @@ public final class Ranked {
         plugin.stats().set(p.getUniqueId(), p.getName(), "season_last_peak", peak);
         plugin.stats().set(p.getUniqueId(), p.getName(), "elo", next);
         plugin.stats().set(p.getUniqueId(), p.getName(), "season_peak", next);
+        int duel = e.get("duel_elo");
+        if (duel > 0) plugin.stats().set(p.getUniqueId(), p.getName(), "duel_elo",
+                (int) Math.round(START + (duel - START) * plugin.getConfig().getDouble("ranked.reset-factor", 0.5)));
         if (coins > 0) plugin.coins().give(p, coins);
         Msg.send(p, "<acc><bold>Saison " + seasonName(last) + " vorbei!</bold> <mut>Höchster Rang: " + tier.colored()
                 + " <dim>(" + peak + ")" + (coins > 0 ? " <ok>+" + coins + " Coins" : ""));
@@ -110,6 +118,11 @@ public final class Ranked {
      * Jedes Team spielt "gegen" jedes andere (besser platziert = gewonnen). Rückgabe: Elo-Änderung je Spieler.
      */
     public Map<UUID, Integer> apply(List<List<Player>> placement) {
+        return apply(placement, "elo");
+    }
+
+    public Map<UUID, Integer> apply(List<List<Player>> placement, String key) {
+        boolean main = key.equals("elo");
         Map<UUID, Integer> out = new HashMap<>();
         List<List<Player>> teams = new ArrayList<>();
         for (List<Player> t : placement) if (!t.isEmpty()) teams.add(t);
@@ -120,7 +133,7 @@ public final class Ranked {
             double s = 0;
             for (Player p : teams.get(i)) {
                 check(p);
-                s += elo(p.getUniqueId());
+                s += elo(p.getUniqueId(), key);
             }
             avg[i] = s / teams.get(i).size();
         }
@@ -136,15 +149,15 @@ public final class Ranked {
         for (int i = 0; i < n; i++) {
             int d = (int) Math.round(delta[i]);
             for (Player p : teams.get(i)) {
-                int next = Math.max(100, elo(p.getUniqueId()) + d);
-                Tier before = tier(elo(p.getUniqueId()));
-                plugin.stats().set(p.getUniqueId(), p.getName(), "elo", next);
+                int next = Math.max(100, elo(p.getUniqueId(), key) + d);
+                Tier before = tier(elo(p.getUniqueId(), key));
+                plugin.stats().set(p.getUniqueId(), p.getName(), key, next);
                 Stats.Entry e = plugin.stats().get(p.getUniqueId());
-                if (next > (e == null ? 0 : e.get("season_peak"))) plugin.stats().set(p.getUniqueId(), p.getName(), "season_peak", next);
+                if (main && next > (e == null ? 0 : e.get("season_peak"))) plugin.stats().set(p.getUniqueId(), p.getName(), "season_peak", next);
                 out.put(p.getUniqueId(), d);
                 Tier after = tier(next);
                 if (after.ordinal() > before.ordinal())
-                    Msg.send(p, "<acc><bold>Aufstieg!</bold> <mut>Neuer Rang: " + after.colored());
+                    Msg.send(p, "<acc><bold>Aufstieg!</bold> <mut>Neuer " + (main ? "" : "Duell-") + "Rang: " + after.colored());
             }
         }
         return out;
@@ -152,8 +165,12 @@ public final class Ranked {
 
     /** Top n der aktuellen Saison. */
     public List<Stats.Entry> top(int n) {
+        return top(n, "elo");
+    }
+
+    public List<Stats.Entry> top(int n, String key) {
         int now = season();
-        List<Stats.Entry> l = new ArrayList<>(plugin.stats().top("elo", 500));
+        List<Stats.Entry> l = new ArrayList<>(plugin.stats().top(key, 500));
         l.removeIf(e -> e.get("season") != now);
         return l.subList(0, Math.min(n, l.size()));
     }

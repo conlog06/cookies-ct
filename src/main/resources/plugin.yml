@@ -12,5 +12,17 @@ permissions:
     description: Runde sofort starten
     default: op
   cookies.admin:
-    description: Verwaltung (reload, setlobby)
+    description: Verwaltung (reload, setlobby, holo)
+    default: op
+  cookies.editor:
+    description: Map-Editor
+    default: op
+  cookies.report.view:
+    description: Report-Replays ansehen
+    default: op
+  cookies.report.notify:
+    description: Meldungen im Chat sehen
+    default: op
+  cookies.report.bypass:
+    description: Kein Melde-Cooldown
     default: op

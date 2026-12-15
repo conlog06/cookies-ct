@@ -34,7 +34,15 @@ public final class LobbyDb {
         return t;
     });
     private final Map<UUID, String> parties = new ConcurrentHashMap<>();
-    private volatile boolean enabled, partyTable, coinsTable;
+    private final Map<UUID, Clan> clans = new ConcurrentHashMap<>();
+    private volatile boolean enabled, partyTable, coinsTable, clanTable;
+    private volatile List<ClanStat> clanTop = List.of();
+
+    /** Clan aus dem BungeeSystem (ls_clans). */
+    public record Clan(String id, String name, String tag) {}
+
+    /** Clan-Kriegs-Wertung (ck_clan_stats). */
+    public record ClanStat(String id, String name, String tag, int elo, int wins, int games) {}
     private String url, user, password;
     private Connection connection;
 
@@ -58,7 +66,14 @@ public final class LobbyDb {
         run(con -> {
             partyTable = exists(con, "ls_party_members");
             coinsTable = exists(con, "ls_players");
-            plugin.getLogger().info("LobbySystem-Datenbank verbunden (Party-Teams: " + partyTable + ", gemeinsame Coins: " + coinsTable + ").");
+            clanTable = exists(con, "ls_clan_members") && exists(con, "ls_clans");
+            try (java.sql.Statement st = con.createStatement()) {
+                st.executeUpdate("create table if not exists ck_clan_stats (clan_id varchar(36) not null primary key, name varchar(32) not null, "
+                        + "tag varchar(8) not null, elo int not null default 1000, wins int not null default 0, games int not null default 0)");
+            }
+            plugin.getLogger().info("LobbySystem-Datenbank verbunden (Party-Teams: " + partyTable + ", gemeinsame Coins: " + coinsTable
+                    + ", Clans: " + clanTable + ").");
+            loadClanTop(con);
         });
     }
 
@@ -74,23 +89,113 @@ public final class LobbyDb {
         return parties.get(id);
     }
 
+    public boolean clansAvailable() {
+        return enabled && clanTable;
+    }
+
+    public Clan clan(UUID id) {
+        return clans.get(id);
+    }
+
+    /** Zwischengespeicherte Clan-Bestenliste (alle 60 s neu). */
+    public List<ClanStat> clanTop() {
+        return clanTop;
+    }
+
+    public void refreshClanTop() {
+        run(this::loadClanTop);
+    }
+
+    private void loadClanTop(Connection con) throws SQLException {
+        List<ClanStat> l = new ArrayList<>();
+        try (PreparedStatement ps = con.prepareStatement("select clan_id, name, tag, elo, wins, games from ck_clan_stats where games > 0 order by elo desc limit 10");
+             ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) l.add(new ClanStat(rs.getString(1), rs.getString(2), rs.getString(3), rs.getInt(4), rs.getInt(5), rs.getInt(6)));
+        }
+        clanTop = List.copyOf(l);
+    }
+
+    /**
+     * Clan-Krieg abrechnen: Clans in Platzierungs-Reihenfolge (Platz 1 zuerst). Elo wie beim Ranked (jeder gegen jeden).
+     * done bekommt (auf dem Hauptthread) die Elo-Änderung je Clan-ID.
+     */
+    public void clanResult(List<Clan> placement, double k, Consumer<Map<String, Integer>> done) {
+        if (!clansAvailable() || placement.size() < 2) return;
+        List<Clan> list = new ArrayList<>(placement);
+        run(con -> {
+            int n = list.size();
+            double[] elo = new double[n];
+            for (int i = 0; i < n; i++) {
+                elo[i] = 1000;
+                try (PreparedStatement ps = con.prepareStatement("select elo from ck_clan_stats where clan_id = ?")) {
+                    ps.setString(1, list.get(i).id());
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (rs.next()) elo[i] = rs.getInt(1);
+                    }
+                }
+            }
+            double[] delta = new double[n];
+            for (int i = 0; i < n; i++)
+                for (int j = i + 1; j < n; j++) {
+                    double ei = 1 / (1 + Math.pow(10, (elo[j] - elo[i]) / 400));
+                    double d = k * (1 - ei) / (n - 1);
+                    delta[i] += d;
+                    delta[j] -= d;
+                }
+            Map<String, Integer> out = new HashMap<>();
+            for (int i = 0; i < n; i++) {
+                Clan c = list.get(i);
+                int d = (int) Math.round(delta[i]);
+                int next = (int) Math.max(100, Math.round(elo[i]) + d);
+                try (PreparedStatement ps = con.prepareStatement("insert into ck_clan_stats (clan_id, name, tag, elo, wins, games) values (?, ?, ?, ?, ?, 1) "
+                        + "on duplicate key update name = values(name), tag = values(tag), elo = values(elo), wins = wins + values(wins), games = games + 1")) {
+                    ps.setString(1, c.id());
+                    ps.setString(2, c.name());
+                    ps.setString(3, c.tag());
+                    ps.setInt(4, next);
+                    ps.setInt(5, i == 0 ? 1 : 0);
+                    ps.executeUpdate();
+                }
+                out.put(c.id(), d);
+            }
+            loadClanTop(con);
+            Bukkit.getScheduler().runTask(plugin, () -> done.accept(out));
+        });
+    }
+
     /** Party-IDs der Spieler mit einer Abfrage neu laden. */
     public void refreshParties(Collection<UUID> ids) {
-        if (!enabled || !partyTable || ids.isEmpty()) return;
+        if (!enabled || (!partyTable && !clanTable) || ids.isEmpty()) return;
         List<UUID> list = new ArrayList<>(ids);
         run(con -> {
             Map<UUID, String> found = new HashMap<>();
             String in = String.join(",", Collections.nCopies(list.size(), "?"));
-            try (PreparedStatement ps = con.prepareStatement("select uuid, party_id from ls_party_members where uuid in (" + in + ")")) {
-                for (int i = 0; i < list.size(); i++) ps.setString(i + 1, list.get(i).toString());
-                try (ResultSet rs = ps.executeQuery()) {
-                    while (rs.next()) found.put(UUID.fromString(rs.getString(1)), rs.getString(2));
+            if (partyTable) {
+                try (PreparedStatement ps = con.prepareStatement("select uuid, party_id from ls_party_members where uuid in (" + in + ")")) {
+                    for (int i = 0; i < list.size(); i++) ps.setString(i + 1, list.get(i).toString());
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) found.put(UUID.fromString(rs.getString(1)), rs.getString(2));
+                    }
                 }
             }
             for (UUID u : list) {
                 String p = found.get(u);
                 if (p == null) parties.remove(u);
                 else parties.put(u, p);
+            }
+            if (!clanTable) return;
+            Map<UUID, Clan> cl = new HashMap<>();
+            try (PreparedStatement ps = con.prepareStatement("select m.uuid, c.id, c.name, c.tag from ls_clan_members m join ls_clans c on c.id = m.clan_id "
+                    + "where m.uuid in (" + in + ")")) {
+                for (int i = 0; i < list.size(); i++) ps.setString(i + 1, list.get(i).toString());
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) cl.put(UUID.fromString(rs.getString(1)), new Clan(rs.getString(2), rs.getString(3), rs.getString(4)));
+                }
+            }
+            for (UUID u : list) {
+                Clan c = cl.get(u);
+                if (c == null) clans.remove(u);
+                else clans.put(u, c);
             }
         });
     }

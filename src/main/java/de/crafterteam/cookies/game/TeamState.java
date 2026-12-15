@@ -37,6 +37,7 @@ public final class TeamState {
     boolean bounty;                               // Kopfgeld (führendes Team)
     int comebackTicks;
     final List<int[]> history = new ArrayList<>();   // {Sekunde, Zelle, +1/-1} fürs Sieg-Replay
+    final List<Bot> bots = new ArrayList<>();        // Bot-Mitspieler
 
     TeamState(TeamColor color, MapGenerator.Base base) {
         this.color = color;

@@ -76,7 +76,7 @@ scoreboard:
 # Kurzbefehle ohne /cookies (erst nach Neustart aktiv)
 shortcuts:
   enabled: true
-  commands: [join, leave, zuschauen, start]
+  commands: [join, leave, zuschauen, start, duell, quests]
 
 # Rejoin: so lange bleibt der Platz nach einem Verbindungsabbruch frei (0 = aus)
 rejoin-seconds: 90
@@ -165,3 +165,62 @@ resource-pack:
     enabled: true
     port: 8166            # dieser Port muss von außen erreichbar sein
     public-address: ''    # IP oder Domain des Servers (Pflicht für den eingebauten Webserver)
+
+# ── Neu in 1.4 ──────────────────────────────────────────────────────
+
+# Bots: füllen leere Teams auf, wenn zu wenige Spieler da sind (Bot-Runden zählen nicht fürs Ranked)
+bots:
+  enabled: true
+  wait-seconds: 45        # so lange auf echte Spieler warten, dann mit Bots starten (ab 1 Spieler)
+  fill-empty-teams: true  # auch bei genug Spielern leere Teams mit Bots besetzen
+  max: 4                  # max. Bots pro Runde
+  damage: 2.5             # Schaden pro Schlag
+  speed: 0.21             # Blöcke pro Tick
+  carry-min: 10           # sammelt so viele Kekse, bevor er zum Bäcker läuft …
+  carry-max: 24           # … zufällig bis zu so vielen
+  raid-chance: 0.25       # Chance, nach dem Abgeben einen gegnerischen Cube anzugreifen
+
+# Keks-Duell 1 gegen 1 (/cookies duell [Spieler]) – eigene Duell-Elo
+duel:
+  theme: candy
+  time-limit-minutes: 10
+  cost-per-block: 2
+  countdown: 10
+
+# Tägliche (3) & wöchentliche (2) Quests mit Coins + XP
+quests:
+  enabled: true
+
+# Clan-Kriege (Clans aus dem BungeeSystem, braucht lobbysystem.mysql): Teams aus je einem Clan → Clan-Elo
+clan-wars:
+  enabled: true
+  min-members: 2          # so viele Clan-Mitglieder muss ein Team mindestens haben
+  k-factor: 24
+  win-coins: 25
+
+# Bestenlisten-Hologramme (/cookies holo add <typ>) – Liste wird automatisch gepflegt
+holograms:
+  waiting-lobby: true     # wechselnde Top-10 auch in der Wartelobby jeder Runde
+  list: []
+
+# Tutorial (/cookies tutorial): einmalige Belohnung
+tutorial:
+  reward-coins: 100
+
+# Lobby-Musik (aus dem Resourcepack, /cookies musik schaltet sie aus)
+music:
+  enabled: true
+  volume: 0.5
+  length-seconds: 35
+
+# Spieler melden: Replay der letzten 60 s + Auswertung, weiter an das BungeeSystem (/report)
+report:
+  bungeesystem: true      # false = nur Teammitglieder auf diesem Server informieren
+  command: report         # Name des BungeeSystem-Befehls
+  cooldown-seconds: 60
+  reasons: [Hacking, Teaming, Bugusing, Beleidigung, Spam, Sonstiges]   # wie im BungeeSystem (report.reasons)
+
+# Map-Editor (/cookies editor)
+editor:
+  radius-chunks: 12       # Baufläche: ± so viele Chunks um 0/0
+  paste-per-tick: 40000   # Blöcke pro Tick beim Laden einer eigenen Map

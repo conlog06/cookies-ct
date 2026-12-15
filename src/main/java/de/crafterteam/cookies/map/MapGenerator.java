@@ -68,8 +68,10 @@ public final class MapGenerator {
     public static final class Layout {
         public final List<Base> bases = new ArrayList<>();
         public final List<int[]> gold = new ArrayList<>();
+        public final List<String> goldKind = new ArrayList<>();   // nur eigene Maps: center / ring / glade
         public Location lobby;
         public int radius;   // äußerer Rand der Map (für Void-Grenze)
+        public boolean custom;
     }
 
     private final World w;

@@ -24,7 +24,7 @@ import java.util.UUID;
  * Das Pack steckt im Plugin; ausgeliefert über einen eingebauten Mini-Webserver (Port in der config)
  * oder über eine eigene URL. Ohne Pack bleiben die Items Vanilla (keine kaputten Texturen).
  */
-public final class ResourcePack {
+public final class ResourcePack implements org.bukkit.event.Listener {
 
     private static final UUID PACK_ID = UUID.fromString("c00c1e5a-c00c-4e5a-8c00-c00c1e5ac00c");
 
@@ -33,6 +33,7 @@ public final class ResourcePack {
     private String sha1;
     private String url;
     private HttpServer server;
+    private final java.util.Set<UUID> loaded = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     public ResourcePack(CookiesPlugin plugin) {
         this.plugin = plugin;
@@ -92,6 +93,27 @@ public final class ResourcePack {
         } catch (IOException e) {
             plugin.getLogger().warning("Resourcepack-Webserver auf Port " + port + " nicht möglich: " + e.getMessage());
         }
+    }
+
+    /** Hat der Spieler das Pack geladen? (eigene Sounds & Musik) */
+    public boolean loaded(Player p) {
+        return loaded.contains(p.getUniqueId());
+    }
+
+    @org.bukkit.event.EventHandler
+    public void onStatus(org.bukkit.event.player.PlayerResourcePackStatusEvent e) {
+        if (!PACK_ID.equals(e.getID())) return;
+        switch (e.getStatus()) {
+            case SUCCESSFULLY_LOADED -> loaded.add(e.getPlayer().getUniqueId());
+            case DECLINED, FAILED_DOWNLOAD, FAILED_RELOAD, INVALID_URL, DISCARDED -> loaded.remove(e.getPlayer().getUniqueId());
+            default -> {
+            }
+        }
+    }
+
+    @org.bukkit.event.EventHandler
+    public void onQuit(org.bukkit.event.player.PlayerQuitEvent e) {
+        loaded.remove(e.getPlayer().getUniqueId());
     }
 
     public void stop() {

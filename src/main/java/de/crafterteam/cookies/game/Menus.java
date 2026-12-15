@@ -230,6 +230,7 @@ public final class Menus {
                     g.applyEffects(m, t);
                 }
                 g.teamMessage(t, "<info>" + Msg.esc(p.getName()) + " <mut>kauft <txt>" + u.displayName() + " " + t.level(u) + "<mut>.");
+                if (g.tutorial != null) g.tutorial.event(p, Tutorial.Step.WITCH);
                 p.playSound(p.getLocation(), Sound.BLOCK_BREWING_STAND_BREW, 0.8f, 1.3f);
                 witch(g, p);
             });
@@ -290,6 +291,7 @@ public final class Menus {
                 if (n <= 0) return;
                 t.account += n;
                 g.achieve(p, Achievement.SAVER, n);
+                if (g.tutorial != null) g.tutorial.event(p, Tutorial.Step.BANK);
                 p.playSound(p.getLocation(), Sound.BLOCK_CHAIN_PLACE, 0.8f, 1.4f);
                 g.updateBar(t);
                 bank(g, p);
@@ -355,8 +357,10 @@ public final class Menus {
         int[] rs = g.roundStats.get(p.getUniqueId());
         if (rs != null) rs[3] += blocks;
         g.plugin.stats().add(p.getUniqueId(), p.getName(), "blocks", blocks);
+        g.quest(p, de.crafterteam.cookies.stats.Quests.Type.DELIVER, blocks);
         g.teamMessage(t, "<pri>" + Msg.esc(p.getName()) + " <mut>gibt dem Bäcker <acc>" + cookies + " 🍪 <dim>(+" + blocks + " Blöcke)");
-        p.playSound(p.getLocation(), Sound.BLOCK_AMETHYST_BLOCK_CHIME, 1f, 1.2f);
+        de.crafterteam.cookies.util.Sfx.DELIVER.play(p);
+        if (g.tutorial != null) g.tutorial.event(p, Tutorial.Step.BAKER);
         g.updateCubeLabel(t);
         g.updateBar(t);
     }
@@ -380,6 +384,9 @@ public final class Menus {
             gui.set(col++, Gui.item(t.color.wool(), t.color.colored() + " <txt>" + t.percent() + "%",
                     Msg.bar(t.progress(), 16, "acc"), "<mut>Spieler: <txt>" + t.members.size(), "<mut>Maschinen: <txt>" + t.machines.size()), null);
         }
+        gui.set(39, Gui.item(Material.WRITABLE_BOOK, "<acc><bold>Quests", "<mut>Tages- & Wochenaufgaben"), p -> quests(g.plugin, p));
+        gui.set(41, Gui.item(Material.RED_BANNER, "<bad><bold>Spieler melden", "<mut>Cheater, Teaming, Beleidigung …",
+                "<dim>Ein Replay der letzten 60 s geht ans Team"), p -> report(g, p));
         gui.open(viewer);
     }
 
@@ -647,6 +654,80 @@ public final class Menus {
             rewards.add(t.colored() + " <dim>ab " + t.min + " <mut>→ <acc>" + plugin.getConfig().getInt("ranked.season-rewards." + t.name().toLowerCase(), 0) + " Coins");
         gui.set(32, Gui.item(Material.GOLD_INGOT, "<acc><bold>Ränge & Belohnungen", rewards.toArray(String[]::new)), null);
         gui.set(34, Gui.item(Material.PLAYER_HEAD, "<info><bold>Deine Statistiken"), p -> stats(plugin, p, p));
+        gui.open(viewer);
+    }
+
+    // ── Quests ───────────────────────────────────────────────────────
+
+    public static void quests(de.crafterteam.cookies.CookiesPlugin plugin, Player viewer) {
+        List<de.crafterteam.cookies.stats.Quests.Entry> list = plugin.quests().list(viewer);
+        Gui gui = new Gui(4, "<dim>» <acc>Quests").frame();
+        gui.set(4, Gui.item(Material.CLOCK, "<acc><bold>Quests", "<mut>Tagesquests: neu ab Mitternacht",
+                "<mut>Wochenquests: neu ab Montag", "<mut>Belohnung sofort beim Abschluss"), null);
+        int[] daily = {11, 13, 15};
+        int[] weekly = {21, 23};
+        int d = 0, w = 0;
+        for (de.crafterteam.cookies.stats.Quests.Entry e : list) {
+            int slot = e.weekly() ? weekly[Math.min(w++, 1)] : daily[Math.min(d++, 2)];
+            ItemStack it = Gui.item(e.def().type().icon, (e.done() ? "<ok><bold>✔ " : "<acc><bold>") + (e.weekly() ? "Woche: " : "Heute: ") + e.def().text(),
+                    Msg.bar(e.progress() / (double) e.def().goal(), 14, e.done() ? "ok" : "acc") + " <txt>" + e.progress() + "<dim>/" + e.def().goal(),
+                    "<mut>Belohnung: <acc>" + e.def().coins() + " Coins <dim>+ " + e.def().xp() + " XP", e.done() ? "<ok>Erledigt" : "");
+            gui.set(slot, e.done() ? Gui.glow(it) : it, null);
+        }
+        gui.open(viewer);
+    }
+
+    // ── Clan-Kriege ──────────────────────────────────────────────────
+
+    public static void clans(de.crafterteam.cookies.CookiesPlugin plugin, Player viewer) {
+        Gui gui = new Gui(4, "<dim>» <bad>Clan-Kriege").frame();
+        de.crafterteam.cookies.net.LobbyDb.Clan mine = plugin.lobbyDb().clan(viewer.getUniqueId());
+        gui.set(4, Gui.item(Material.RED_BANNER, "<bad><bold>Clan-Kriege", "<mut>Spielen zwei Teams, die komplett aus",
+                "<mut>verschiedenen Clans bestehen, gegeneinander,", "<mut>zählt die Runde für die Clan-Rangliste.", "",
+                mine == null ? "<mut>Du bist in keinem Clan <dim>(/clan)" : "<mut>Dein Clan: <txt>[" + Msg.esc(mine.tag()) + "] " + Msg.esc(mine.name())), null);
+        List<de.crafterteam.cookies.net.LobbyDb.ClanStat> top = plugin.lobbyDb().clanTop();
+        int[] slots = {10, 11, 12, 13, 14, 15, 16, 19, 20, 21};
+        for (int i = 0; i < top.size() && i < slots.length; i++) {
+            de.crafterteam.cookies.net.LobbyDb.ClanStat c = top.get(i);
+            boolean own = mine != null && mine.id().equals(c.id());
+            ItemStack it = Gui.item(i == 0 ? Material.GOLD_BLOCK : i == 1 ? Material.IRON_BLOCK : i == 2 ? Material.COPPER_BLOCK : Material.WHITE_BANNER,
+                    "<acc>#" + (i + 1) + " <txt>[" + Msg.esc(c.tag()) + "] " + Msg.esc(c.name()), "<mut>Clan-Elo: <acc>" + c.elo(),
+                    "<mut>Siege: <txt>" + c.wins() + " <dim>/ " + c.games() + " Kriege");
+            gui.set(slots[i], own ? Gui.glow(it) : it, null);
+        }
+        if (top.isEmpty()) gui.set(22, Gui.item(Material.BARRIER, plugin.lobbyDb().clansAvailable() ? "<mut>Noch keine Clan-Kriege" : "<mut>Braucht die LobbySystem-Datenbank"), null);
+        plugin.lobbyDb().refreshClanTop();
+        gui.open(viewer);
+    }
+
+    // ── Melden ───────────────────────────────────────────────────────
+
+    public static void report(Game g, Player viewer) {
+        Gui gui = new Gui(5, "<dim>» <bad>Spieler melden").frame();
+        int slot = 10;
+        for (Player p : g.players()) {
+            if (p.equals(viewer) || g.isSpectator(p)) continue;
+            if (slot > 34) break;
+            if (slot % 9 == 8) slot += 2;
+            TeamState t = g.team(p);
+            gui.set(slot++, Gui.head(p, (t == null ? "<txt>" : t.color.tag()) + "<bold>" + Msg.esc(p.getName()), "<bad>» Melden"), v -> reportReason(g, v, p));
+        }
+        if (slot == 10) gui.set(22, Gui.item(Material.BARRIER, "<mut>Niemand zum Melden"), null);
+        gui.open(viewer);
+    }
+
+    public static void reportReason(Game g, Player viewer, Player target) {
+        List<String> reasons = g.plugin.reports().reasons();
+        Gui gui = new Gui(3, "<dim>» <bad>Grund: <txt>" + Msg.esc(target.getName())).frame();
+        Material[] icons = {Material.DIAMOND_SWORD, Material.LEAD, Material.SPIDER_EYE, Material.PAPER, Material.BOOK, Material.OAK_SIGN, Material.BARRIER, Material.NAME_TAG};
+        int slot = 10;
+        for (int i = 0; i < reasons.size() && slot <= 16; i++) {
+            String r = reasons.get(i);
+            gui.set(slot++, Gui.item(icons[i % icons.length], "<bad><bold>" + Msg.esc(r), "<mut>Klick: " + Msg.esc(target.getName()) + " melden"), v -> {
+                v.closeInventory();
+                if (target.isOnline()) g.plugin.reports().submit(v, target, r);
+            });
+        }
         gui.open(viewer);
     }
 }

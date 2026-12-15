@@ -26,7 +26,22 @@ Pro Runde eine frisch generierte **Landschaft** (kein Himmel, kein Void):
 - Landschaften: **Sommerwiese**, **Kirschblütental**, **Lebkuchendorf** (Schnee) · Varianten in `maps`
 - Die Map wird asynchron generiert – kein Lag für laufende Runden.
 
-## Neu in 1.3.0 (aktuell 1.3.1)
+## Neu in 1.4.0
+1. **Bots**: Sind nach `bots.wait-seconds` (45 s) zu wenige Spieler da, startet die Runde trotzdem – Bots füllen die leeren Teams. Sie sammeln Kekse, bringen sie zum Bäcker, kämpfen und greifen gegnerische Cubes an. Bot-Runden zählen nicht fürs Ranked.
+2. **Keks-Duell 1 gegen 1**: `/cookies duell` (Warteschlange) oder `/cookies duell <Spieler>` (Herausforderung mit Klick zum Annehmen). Eigene Duell-Elo, 10 Minuten, eigene kleine Runde.
+3. **Quests**: 3 Tages- und 2 Wochenquests pro Spieler (Buch in der Lobby, `/cookies quests`) – Coins + XP sofort beim Abschluss.
+4. **Clan-Kriege**: Clans aus dem BungeeSystem. Bestehen zwei Teams komplett aus verschiedenen Clans, ist es ein Clan-Krieg mit Clan-Elo und Rangliste (`/cookies clans`). Clan-Mitglieder landen automatisch zusammen. Braucht `lobbysystem.mysql`.
+5. **Bestenlisten-Hologramme**: `/cookies holo add <wins|kills|cookies|blocks|elo|duel|clans|cycle>` an der eigenen Position, `/cookies holo remove`. Aktualisieren sich live; in jeder Wartelobby steht zusätzlich eine wechselnde Top 10.
+6. **Tutorial**: Geführte Proberunde gegen einen passiven Bot – Kekse sammeln, Bäcker, Bankier, Maschine, Hexe, Angriff. Ein Partikel-Pfad zeigt das Ziel. Neue Spieler bekommen den Hinweis automatisch, einmalig `tutorial.reward-coins`.
+7. **Map-Editor** (`cookies.editor`):
+   - `/cookies editor neu <Name> [Teams] [Größe] [Thema]` öffnet eine leere Welt im Kreativmodus (WorldEdit geht auch).
+   - Werkzeuge in der Hotbar: Team wählen, Spawn, Cube (5×5×5), NPCs, Lehrling, Keks-Quellen (Mitte/Ring/Lichtung), Wartelobby.
+   - Buch = was fehlt noch, Smaragd = speichern → die Map ist sofort in der Abstimmung.
+   - Weiterbauen: `/cookies editor bearbeiten <Name>`, aus der Rotation: `/cookies editor entfernen <Name>`.
+8. **Eigene Sounds & Lobby-Musik** im Resourcepack: Knuspern beim Aufsammeln, Glöckchen beim Bäcker, Plopp beim Cube, Alarm beim Klauen, Fanfare, Countdown, 34 s Chiptune in der Wartelobby (`/cookies musik` = aus). Ohne Pack gibt es die Vanilla-Sounds.
+9. **Melden mit Replay**: Netherstern → „Spieler melden“ oder `/cookies melden [Spieler]`. Die letzten 60 s des Spielers (Bewegung, Blick, Treffer) werden gespeichert und ausgewertet (Reichweite, Treffer/s, Tempo, Luftzeit, Blick-Sprünge). Der Report geht an das BungeeSystem (`/report`), Teammitglieder (`cookies.report.notify`) bekommen einen Klick-Link: `/cookies replay <id>` zeigt den Spieler als Geist.
+
+## Neu in 1.3.0 (1.3.1)
 1. **Map-Abstimmung** in der Lobby: Landschaft, Teamgröße und Modus wählen – die Map wird erst danach generiert (`voting.end-at`).
 2. **Kosmetik-Shop** (Smaragd / `/cookies kosmetik`): 5 Kill-Effekte, 5 Spuren, 4 Siegestänze – bezahlt mit Coins (mit `lobbysystem.mysql` das gemeinsame Lobby-Guthaben, sonst eigene Cookies-Coins).
 3. **Party-Teams**: Mitglieder einer BungeeSystem-Party landen im selben Team (`lobbysystem.mysql` nötig).
