@@ -574,6 +574,24 @@ public final class Menus {
                 vote(g, p);
             });
         }
+        if (g.botVotingOpen()) {
+            int last = (all.size() > 7 ? 5 : 4) * 9 - 9;
+            Boolean mineBot = g.botVotes.get(viewer.getUniqueId());
+            boolean on = g.botsEnabled();
+            ItemStack yes = Gui.item(Material.ARMOR_STAND, (Boolean.TRUE.equals(mineBot) ? "<ok><bold>✔ " : "<ok><bold>") + "Mit Bots",
+                    "<mut>Leere Teams werden mit Bots aufgefüllt,", "<mut>bei zu wenig Spielern startet es trotzdem.", "",
+                    "<mut>Stimmen: <acc>" + g.botVotes(true), on ? "<ok>Aktuell: mit Bots" : "");
+            ItemStack no = Gui.item(Material.BARRIER, (Boolean.FALSE.equals(mineBot) ? "<bad><bold>✔ " : "<bad><bold>") + "Ohne Bots",
+                    "<mut>Nur echte Spieler.", "", "<mut>Stimmen: <acc>" + g.botVotes(false), on ? "" : "<bad>Aktuell: ohne Bots");
+            gui.set(last + 3, Boolean.TRUE.equals(mineBot) ? Gui.glow(yes) : yes, p -> {
+                g.voteBots(p, true);
+                vote(g, p);
+            });
+            gui.set(last + 5, Boolean.FALSE.equals(mineBot) ? Gui.glow(no) : no, p -> {
+                g.voteBots(p, false);
+                vote(g, p);
+            });
+        }
         gui.open(viewer);
     }
 

@@ -118,6 +118,21 @@ public final class CookiesCommand implements BasicCommand {
                 Game g = plugin.games().get(p);
                 if (g != null) de.crafterteam.cookies.game.Menus.vote(g, p);
             }
+            case "bots" -> {
+                if (!s.hasPermission("cookies.admin")) {
+                    Msg.send(s, "<bad>Keine Rechte.");
+                    return;
+                }
+                if (args.length < 2) {
+                    Msg.send(s, "<mut>Bots sind <txt>" + (plugin.getConfig().getBoolean("bots.enabled", true) ? "<ok>an" : "<bad>aus")
+                            + "<mut>. <dim>/cookies bots <an|aus>");
+                    return;
+                }
+                boolean on = args[1].equalsIgnoreCase("an") || args[1].equalsIgnoreCase("on") || args[1].equalsIgnoreCase("true");
+                plugin.getConfig().set("bots.enabled", on);
+                plugin.saveConfig();
+                Msg.send(s, "<mut>Bots " + (on ? "<ok>eingeschaltet" : "<bad>ausgeschaltet") + "<mut> (gilt ab der nächsten Runde).");
+            }
             case "forcemap" -> {
                 if (!s.hasPermission("cookies.admin")) return;
                 Game g = s instanceof Player p && plugin.games().get(p) != null ? plugin.games().get(p) : plugin.games().current();
@@ -240,6 +255,7 @@ public final class CookiesCommand implements BasicCommand {
                 {"tutorial", "Geführte Proberunde"}, {"clans", "Clan-Kriege"}, {"melden [spieler]", "Spieler melden (mit Replay)"}, {"musik", "Lobby-Musik an/aus"},
                 {"kosmetik", "Kosmetik-Shop"}, {"vote", "Map-Abstimmung"}, {"top [wins|kills|cookies|blocks]", "Bestenliste"}, {"start", "Runde sofort starten (VIP)"}};
         for (String[] e : l) s.sendMessage(Msg.mm("  <acc>/cookies " + e[0] + " <dim>– <mut>" + e[1]));
+        if (s.hasPermission("cookies.admin")) s.sendMessage(Msg.mm("  <acc>/cookies bots <an|aus> <dim>– <mut>Bots serverweit an/aus"));
     }
 
     private void stats(CommandSender s, String name) {
@@ -275,7 +291,7 @@ public final class CookiesCommand implements BasicCommand {
         if (args.length <= 1) {
             String pre = args.length == 0 ? "" : args[0].toLowerCase(Locale.ROOT);
             for (String c : List.of("join", "leave", "zuschauen", "stats", "top", "start", "kosmetik", "ranked", "vote", "quests", "duell", "tutorial",
-                    "clans", "melden", "musik", "replay", "holo", "editor", "forcemap", "pause", "setteam", "debug", "setlobby", "reload"))
+                    "clans", "melden", "musik", "replay", "holo", "editor", "bots", "forcemap", "pause", "setteam", "debug", "setlobby", "reload"))
                 if (c.startsWith(pre)) out.add(c);
         } else if (args.length == 2 && args[0].equalsIgnoreCase("top")) {
             for (String k : Stats.KEYS) if (k.startsWith(args[1].toLowerCase(Locale.ROOT))) out.add(k);

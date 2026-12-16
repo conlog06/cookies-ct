@@ -179,7 +179,9 @@ resource-pack:
 
 # Bots: füllen leere Teams auf, wenn zu wenige Spieler da sind (Bot-Runden zählen nicht fürs Ranked)
 bots:
-  enabled: true
+  enabled: true           # Server-Schalter (/cookies bots an|aus) – aus = nie Bots
+  vote: true              # Spieler stimmen in der Map-Abstimmung „mit/ohne Bots“ ab
+  default: true           # ohne Stimmen bzw. bei Gleichstand: mit Bots?
   wait-seconds: 45        # so lange auf echte Spieler warten, dann mit Bots starten (ab 1 Spieler)
   fill-empty-teams: true  # auch bei genug Spielern leere Teams mit Bots besetzen
   max: 4                  # max. Bots pro Runde

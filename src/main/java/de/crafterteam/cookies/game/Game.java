@@ -104,6 +104,8 @@ public final class Game {
     private boolean leaveGrace;
     // Kartenabstimmung
     final Map<UUID, String> votes = new HashMap<>();
+    final Map<UUID, Boolean> botVotes = new HashMap<>();   // Abstimmung: mit Bots spielen?
+    private boolean botStart;                              // Countdown wurde wegen Bots gestartet
     boolean votingDone;
     String forcedVariant;
     Game switchTarget;          // neue Runde, in die nach der Abstimmung umgezogen wird
@@ -401,12 +403,15 @@ public final class Game {
                 leaveGrace = false;
             }
             ng.join(p);
+            Boolean bv = botVotes.get(p.getUniqueId());
+            if (bv != null) ng.botVotes.put(p.getUniqueId(), bv);
             if (c != null && ng.teams.containsKey(c)) ng.chosen.put(p.getUniqueId(), c);
             if (k != null) ng.kits.put(p.getUniqueId(), k);
             if (ng.contains(p)) ng.lobbyItems(p);
         }
         ng.votingDone = true;
         ng.forced = forced;
+        ng.botStart = botStart;
         ng.state = State.COUNTDOWN;
         ng.countdown = left;
         plugin.games().replaced(this, ng);
@@ -912,6 +917,7 @@ public final class Game {
                     if (++waitSeconds >= need) {
                         state = State.COUNTDOWN;
                         forced = true;
+                        botStart = true;
                         countdown = Math.max(plugin.getConfig().getInt("voting.end-at", 20) + 5, 25);
                         waitSeconds = 0;
                         broadcast("<acc>Zu wenige Spieler – <txt>Bots <acc>füllen die leeren Teams auf! <mut>Start in " + countdown + " s.");
@@ -940,6 +946,13 @@ public final class Game {
         if (playerCount() <= 0) {
             state = State.WAITING;
             forced = false;
+            return;
+        }
+        if (botStart && playerCount() < min && !botsEnabled()) {
+            state = State.WAITING;
+            forced = false;
+            botStart = false;
+            broadcast("<mut>Ohne Bots – warte auf weitere Spieler.");
             return;
         }
         if (!forced && playerCount() < min) {
@@ -1638,8 +1651,37 @@ public final class Game {
 
     // ── Bots ─────────────────────────────────────────────────────────
 
+    /** Bots in dieser Runde? Server-Schalter (bots.enabled) + Abstimmung der Spieler in der Lobby. */
     boolean botsEnabled() {
-        return plugin.getConfig().getBoolean("bots.enabled", true) && !privateGame;
+        if (!plugin.getConfig().getBoolean("bots.enabled", true) || privateGame) return false;
+        int yes = 0, no = 0;
+        for (Map.Entry<UUID, Boolean> e : botVotes.entrySet()) {
+            if (!snapshots.containsKey(e.getKey())) continue;
+            if (e.getValue()) yes++;
+            else no++;
+        }
+        if (yes == no) return plugin.getConfig().getBoolean("bots.default", true);
+        return yes > no;
+    }
+
+    public boolean botVotingOpen() {
+        return plugin.getConfig().getBoolean("bots.enabled", true) && plugin.getConfig().getBoolean("bots.vote", true)
+                && !privateGame && (state == State.WAITING || state == State.COUNTDOWN);
+    }
+
+    public int botVotes(boolean yes) {
+        int n = 0;
+        for (Map.Entry<UUID, Boolean> e : botVotes.entrySet()) if (e.getValue() == yes && snapshots.containsKey(e.getKey())) n++;
+        return n;
+    }
+
+    public void voteBots(Player p, boolean yes) {
+        if (!botVotingOpen()) return;
+        boolean before = botsEnabled();
+        botVotes.put(p.getUniqueId(), yes);
+        boolean after = botsEnabled();
+        if (before != after) broadcast("<mut>Abstimmung: Diese Runde " + (after ? "<ok>mit Bots" : "<bad>ohne Bots") + "<mut>.");
+        else Msg.send(p, "<mut>Deine Stimme: " + (yes ? "<ok>mit Bots" : "<bad>ohne Bots"));
     }
 
     void addBot(TeamState t, boolean passive) {

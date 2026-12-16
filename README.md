@@ -26,6 +26,9 @@ Pro Runde eine frisch generierte **Landschaft** (kein Himmel, kein Void):
 - Landschaften: **Sommerwiese**, **Kirschblütental**, **Lebkuchendorf** (Schnee) · Varianten in `maps`
 - Die Map wird asynchron generiert – kein Lag für laufende Runden.
 
+## 1.4.2
+- **Bots optional:** In der Map-Abstimmung stimmen die Spieler „Mit Bots / Ohne Bots“ ab (Mehrheit entscheidet, Gleichstand = `bots.default`). Admins schalten Bots mit `/cookies bots <an|aus>` serverweit ab. Wird „ohne Bots“ gewählt, bricht ein Bot-Countdown ab und es wird auf echte Spieler gewartet.
+
 ## 1.4.1
 - **Krümelmonster überarbeitet:** eigene Steuerung statt Vanilla-KI – bleibt in der Arena um die Mitte (`boss.arena-radius`), jagt nur Spieler darin, ignoriert NPCs. Deutlich schwächer: 2 Herzen pro Schlag, Leben skaliert mit der Spielerzahl, angekündigter Stampfer statt Dauer-Rammen. Heilt sich, wenn niemand kämpft. Im Duell und Tutorial kein Boss.
 
