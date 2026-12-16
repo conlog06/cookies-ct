@@ -1692,6 +1692,7 @@ public final class Game {
         List<String> skins = plugin.getConfig().getStringList("bots.skins");
         String skin = null, name = null;
         for (String entry : skins) {
+            if (entry.trim().equalsIgnoreCase("FireRaizer:Admin_Dummi")) entry = "admin_dummi.png:Admin_Dummi";   // alter Eintrag
             String[] parts = entry.split(":", 2);
             String sk = parts[0].trim(), nm = parts.length > 1 ? parts[1].trim() : sk;
             if (sk.isEmpty() || bots.stream().anyMatch(b -> nm.equals(b.name))) continue;
@@ -1703,7 +1704,11 @@ public final class Game {
             List<String> free = new ArrayList<>(Bot.NAMES);
             for (Bot b : bots) free.remove(b.name);
             name = free.isEmpty() ? "Bot" + (bots.size() + 1) : free.get(java.util.concurrent.ThreadLocalRandom.current().nextInt(free.size()));
-            if (!skins.isEmpty()) skin = skins.get(bots.size() % skins.size()).split(":", 2)[0].trim();
+            if (!skins.isEmpty()) {
+                String e = skins.get(bots.size() % skins.size()).trim();
+                if (e.equalsIgnoreCase("FireRaizer:Admin_Dummi")) e = "admin_dummi.png";
+                skin = e.split(":", 2)[0].trim();
+            }
         }
         Bot b = new Bot(this, t, name, passive);
         b.skin = skin;

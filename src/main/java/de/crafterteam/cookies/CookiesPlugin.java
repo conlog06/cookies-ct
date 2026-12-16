@@ -33,6 +33,7 @@ public final class CookiesPlugin extends JavaPlugin implements Listener {
     private de.crafterteam.cookies.lobby.Holograms holograms;
     private de.crafterteam.cookies.report.Reports reports;
     private de.crafterteam.cookies.editor.MapEditor editor;
+    private de.crafterteam.cookies.net.SkinCache skins;
 
     @Override
     public void onEnable() {
@@ -56,6 +57,8 @@ public final class CookiesPlugin extends JavaPlugin implements Listener {
         holograms.start();
         reports = new de.crafterteam.cookies.report.Reports(this);
         reports.start();
+        skins = new de.crafterteam.cookies.net.SkinCache(this);
+        skins.start();
         editor = new de.crafterteam.cookies.editor.MapEditor(this);
         getServer().getPluginManager().registerEvents(editor, this);
         // Party-Zugehörigkeit der Wartenden regelmäßig auffrischen
@@ -117,6 +120,7 @@ public final class CookiesPlugin extends JavaPlugin implements Listener {
     public de.crafterteam.cookies.lobby.Holograms holograms() { return holograms; }
     public de.crafterteam.cookies.report.Reports reports() { return reports; }
     public de.crafterteam.cookies.editor.MapEditor editor() { return editor; }
+    public de.crafterteam.cookies.net.SkinCache skins() { return skins; }
 
     @EventHandler
     public void onJoin(PlayerJoinEvent e) {

@@ -6,7 +6,7 @@
 
     <groupId>de.crafterteam</groupId>
     <artifactId>Cookies</artifactId>
-    <version>1.4.5</version>
+    <version>1.4.6</version>
     <packaging>jar</packaging>
     <name>Cookies</name>
 
@@ -46,6 +46,7 @@
                 <filtering>false</filtering>
                 <includes>
                     <include>*.zip</include>
+                    <include>skins/*.png</include>
                 </includes>
             </resource>
         </resources>

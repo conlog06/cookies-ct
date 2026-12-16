@@ -78,7 +78,12 @@ final class Bot {
             m.setImmovable(false);
             m.setCanPickupItems(false);
             m.setDescription(Msg.mm("<mut>Bot"));
-            if (skin != null && skin.matches("[A-Za-z0-9_]{3,16}"))
+            if (skin != null && de.crafterteam.cookies.net.SkinCache.isFile(skin)) {
+                com.destroystokyo.paper.profile.ProfileProperty tex = g.plugin.skins().texture(skin);
+                if (tex != null) m.setProfile(io.papermc.paper.datacomponent.item.ResolvableProfile.resolvableProfile()
+                        .uuid(java.util.UUID.nameUUIDFromBytes(("cookies-bot:" + skin).getBytes(java.nio.charset.StandardCharsets.UTF_8)))
+                        .addProperty(tex).build());
+            } else if (skin != null && skin.matches("[A-Za-z0-9_]{3,16}"))
                 m.setProfile(io.papermc.paper.datacomponent.item.ResolvableProfile.resolvableProfile().name(skin).build());
             EntityEquipment eq = m.getEquipment();
             if (skin == null) {

@@ -26,6 +26,9 @@ Pro Runde eine frisch generierte **Landschaft** (kein Himmel, kein Void):
 - Landschaften: **Sommerwiese**, **Kirschblütental**, **Lebkuchendorf** (Schnee) · Varianten in `maps`
 - Die Map wird asynchron generiert – kein Lag für laufende Runden.
 
+## 1.4.6
+- **Eigene Bot-Skins aus PNG:** `bots.skins` nimmt jetzt auch `datei.png:Name` (Datei in `plugins/Cookies/skins/`). Das Plugin lässt die Datei einmalig über MineSkin signieren und speichert das Ergebnis in `skins/cache.yml`. Admin_Dummi nutzt jetzt seinen eigenen Skin (`admin_dummi.png`).
+
 ## 1.4.5
 - **Bot-Skins:** `bots.skins` – Bots tragen die Skins von JoelDerSchmale, SujucDerBreite und FireRaizer (als „Admin_Dummi“). Format `Account` oder `Account:Anzeigename`. Mit Skin nur Hose & Schuhe in Teamfarbe, damit man den Skin sieht.
 
