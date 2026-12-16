@@ -26,6 +26,9 @@ Pro Runde eine frisch generierte **Landschaft** (kein Himmel, kein Void):
 - Landschaften: **Sommerwiese**, **Kirschblütental**, **Lebkuchendorf** (Schnee) · Varianten in `maps`
 - Die Map wird asynchron generiert – kein Lag für laufende Runden.
 
+## 1.4.3
+- **Krümelmonster leichter:** 60 Leben + 15 pro Spieler, 1 Herz pro Schlag alle 2 s, langsamer, Stampfer nur alle 18 s mit längerer Vorwarnung und weniger Rückstoß, heilt sich nur 1/s. Neue Config-Schlüssel (`boss.hp-base`, `hit-damage` …), alte Werte werden ignoriert.
+
 ## 1.4.2
 - **Bots optional:** In der Map-Abstimmung stimmen die Spieler „Mit Bots / Ohne Bots“ ab (Mehrheit entscheidet, Gleichstand = `bots.default`). Admins schalten Bots mit `/cookies bots <an|aus>` serverweit ab. Wird „ohne Bots“ gewählt, bricht ein Bot-Countdown ab und es wird auf echte Spieler gewartet.
 
