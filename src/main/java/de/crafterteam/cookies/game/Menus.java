@@ -748,4 +748,38 @@ public final class Menus {
         }
         gui.open(viewer);
     }
+
+    // ── Lobby-Menü (Netherstern) ─────────────────────────────────────
+
+    public static void hub(Game g, Player viewer) {
+        de.crafterteam.cookies.CookiesPlugin plugin = g.plugin;
+        Gui gui = new Gui(4, "<dim>» <acc>Cookies-Menü").frame();
+        de.crafterteam.cookies.stats.Stats.Entry se = plugin.stats().get(viewer.getUniqueId());
+        int open = plugin.quests().openDaily(viewer);
+        // Reihe 1: Fortschritt
+        gui.set(10, Gui.head(viewer, "<info><bold>Statistiken & Rang", "<mut>Elo, Saison, Top 10"), p -> ranked(plugin, p));
+        gui.set(12, Gui.item(Material.WRITABLE_BOOK, "<acc><bold>Quests", open > 0 ? "<acc>" + open + " Tagesquest" + (open > 1 ? "s" : "") + " offen" : "<ok>Heute alles erledigt",
+                "<mut>Coins & XP"), p -> quests(plugin, p));
+        gui.set(14, Gui.item(Material.EMERALD, "<ok><bold>Kosmetik-Shop", "<mut>Kill-Effekte, Spuren, Siegestänze"),
+                p -> cosmetics(plugin, p, Cosmetic.Category.KILL));
+        gui.set(16, Gui.item(Material.RED_BANNER, "<bad><bold>Clan-Kriege", "<mut>Clan-Rangliste"), p -> clans(plugin, p));
+        // Reihe 2: Spielen & Hilfe
+        gui.set(20, Gui.item(Material.GOLDEN_SWORD, "<bad><bold>Keks-Duell", "<mut>1 gegen 1 – Warteschlange", "<dim>Herausfordern: /cookies duell <Spieler>"), p -> {
+            p.closeInventory();
+            plugin.games().duelQueue(p);
+        });
+        boolean tutDone = se != null && se.get("tutorial_done") > 0;
+        gui.set(22, Gui.item(Material.LIGHT, "<pri><bold>Tutorial", tutDone ? "<ok>Schon geschafft – nochmal üben" : "<acc>Geführte Proberunde"), p -> {
+            p.closeInventory();
+            plugin.games().tutorial(p);
+        });
+        gui.set(24, Gui.item(Material.BOOK, "<acc><bold>So geht Cookies", "<mut>Regeln & Tipps"), p -> howTo(p));
+        boolean musicOff = se != null && se.get("music_off") > 0;
+        gui.set(31, Gui.item(musicOff ? Material.MUSIC_DISC_11 : Material.MUSIC_DISC_CAT, "<info><bold>Lobby-Musik: " + (musicOff ? "<bad>aus" : "<ok>an"),
+                "<mut>Klick: umschalten"), p -> {
+            p.performCommand("cookies musik");
+            hub(g, p);
+        });
+        gui.open(viewer);
+    }
 }

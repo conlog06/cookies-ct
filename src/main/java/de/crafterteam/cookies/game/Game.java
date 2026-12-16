@@ -649,7 +649,7 @@ public final class Game {
         broadcast("<txt>" + Msg.esc(p.getName()) + " <mut>ist beigetreten <dim>(" + playerCount() + "/" + maxPlayers() + ")");
         if (!privateGame) {
             int open = plugin.quests().openDaily(p);
-            if (open > 0) Msg.send(p, "<acc>" + open + " Tagesquest" + (open > 1 ? "s" : "") + " offen <dim>– <mut>Buch in Slot 4 <dim>(/cookies quests)");
+            if (open > 0) Msg.send(p, "<acc>" + open + " Tagesquest" + (open > 1 ? "s" : "") + " offen <dim>– <mut>Netherstern → Quests");
             de.crafterteam.cookies.stats.Stats.Entry se = plugin.stats().get(p.getUniqueId());
             if (se == null || (se.get("games") == 0 && se.get("tutorial_done") == 0))
                 Msg.send(p, "<pri>Neu bei Cookies? <click:run_command:'/cookies tutorial'><hover:show_text:'Tutorial starten'><acc><bold>[Tutorial starten]</bold></hover></click> <mut>– in 3 Minuten alles gelernt.");
@@ -805,29 +805,32 @@ public final class Game {
         updateBoard();
     }
 
-    private void lobbyItems(Player p) {
+    /**
+     * Lobby-Hotbar, aufgeräumt in drei Gruppen:
+     * 0–2 diese Runde (Team, Kit, Abstimmung) · 4 Cookies-Menü (alles andere) · 6 Tutorial (nur neue Spieler) · 8 Verlassen.
+     */
+    void lobbyItems(Player p) {
         PlayerInventory inv = p.getInventory();
         inv.clear();
+        // ── Diese Runde ──
         TeamColor c = chosen.get(p.getUniqueId());
         inv.setItem(0, Items.tagged(c == null ? Material.WHITE_WOOL : c.wool(), 1, "team",
-                "<pri><bold>Team wählen", "<mut>Aktuell: " + (c == null ? "<txt>zufällig" : c.colored())));
+                "<pri><bold>Team wählen <dim>(Rechtsklick)", "<mut>Aktuell: " + (c == null ? "<txt>zufällig" : c.colored())));
         StartKit k = kits.get(p.getUniqueId());
-        inv.setItem(2, Items.tagged(k == null ? Material.CHEST : k.icon(), 1, "kit", "<acc><bold>Start-Kit",
+        inv.setItem(1, Items.tagged(k == null ? Material.CHEST : k.icon(), 1, "kit", "<acc><bold>Start-Kit <dim>(Rechtsklick)",
                 "<mut>Aktuell: <txt>" + (k == null ? "keins" : k.displayName())));
-        inv.setItem(4, Items.tagged(Material.BOOK, 1, "howto", "<acc><bold>So geht Cookies", "<mut>Rechtsklick: Regeln"));
-        inv.setItem(6, Items.tagged(Material.PLAYER_HEAD, 1, "mystats", "<info><bold>Statistiken & Rang"));
-        if (!votingDone) inv.setItem(1, Items.tagged(Material.FILLED_MAP, 1, "vote", "<acc><bold>Map-Abstimmung",
-                "<mut>Landschaft, Teamgröße & Modus wählen"));
-        inv.setItem(5, Items.tagged(Material.EMERALD, 1, "cosmetics", "<ok><bold>Kosmetik-Shop", "<mut>Kill-Effekte, Spuren, Siegestänze"));
+        if (!votingDone) inv.setItem(2, Items.tagged(Material.FILLED_MAP, 1, "vote", "<acc><bold>Map-Abstimmung <dim>(Rechtsklick)",
+                "<mut>Landschaft, Teamgröße, Modus" + (botVotingOpen() ? " & Bots" : "")));
+        // ── Alles andere gebündelt ──
+        inv.setItem(4, Items.tagged(Material.NETHER_STAR, 1, "hub", "<logo> <txt><bold>Menü <dim>(Rechtsklick)",
+                "<mut>Statistiken & Rang, Quests, Kosmetik,", "<mut>Keks-Duell, Clans, Regeln, Musik"));
         if (!privateGame) {
-            inv.setItem(3, Items.tagged(Material.WRITABLE_BOOK, 1, "quests", "<acc><bold>Quests", "<mut>Tages- & Wochenaufgaben mit Coins"));
             de.crafterteam.cookies.stats.Stats.Entry se = plugin.stats().get(p.getUniqueId());
             if (se == null || se.get("tutorial_done") == 0)
-                inv.setItem(7, Items.tagged(Material.LIGHT, 1, "tutorial", "<pri><bold>Tutorial", "<mut>Geführte Proberunde gegen einen Bot"));
-            else
-                inv.setItem(7, Items.tagged(Material.GOLDEN_SWORD, 1, "duel", "<bad><bold>Keks-Duell", "<mut>1 gegen 1 – Warteschlange beitreten"));
+                inv.setItem(6, Items.tagged(Material.LIGHT, 1, "tutorial", "<pri><bold>Tutorial <dim>(Rechtsklick)", "<mut>Geführte Proberunde – neu hier?"));
         }
-        inv.setItem(8, Items.tagged(Material.RED_BED, 1, "leave", "<bad><bold>Verlassen"));
+        // ── Raus ──
+        inv.setItem(8, Items.tagged(Material.RED_BED, 1, "leave", "<bad><bold>Verlassen <dim>(Rechtsklick)"));
     }
 
     public void chooseKit(Player p, StartKit k) {

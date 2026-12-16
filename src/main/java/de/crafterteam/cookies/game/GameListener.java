@@ -221,6 +221,10 @@ public final class GameListener implements Listener {
                 e.setCancelled(true);
                 if (!debounce) Menus.ranked(plugin, p);
             }
+            case "hub" -> {
+                e.setCancelled(true);
+                if (!debounce) Menus.hub(g, p);
+            }
             case "quests" -> {
                 e.setCancelled(true);
                 if (!debounce) Menus.quests(plugin, p);

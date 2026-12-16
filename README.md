@@ -26,6 +26,9 @@ Pro Runde eine frisch generierte **Landschaft** (kein Himmel, kein Void):
 - Landschaften: **Sommerwiese**, **Kirschblütental**, **Lebkuchendorf** (Schnee) · Varianten in `maps`
 - Die Map wird asynchron generiert – kein Lag für laufende Runden.
 
+## 1.4.4
+- **Lobby-Hotbar aufgeräumt:** Slot 1–3 = diese Runde (Team, Start-Kit, Map-Abstimmung), Slot 5 = Netherstern-Menü mit allem anderen (Statistiken & Rang, Quests, Kosmetik, Clan-Kriege, Keks-Duell, Tutorial, Regeln, Musik), Slot 7 = Tutorial (nur für neue Spieler), Slot 9 = Verlassen.
+
 ## 1.4.3
 - **Krümelmonster leichter:** 60 Leben + 15 pro Spieler, 1 Herz pro Schlag alle 2 s, langsamer, Stampfer nur alle 18 s mit längerer Vorwarnung und weniger Rückstoß, heilt sich nur 1/s. Neue Config-Schlüssel (`boss.hp-base`, `hit-damage` …), alte Werte werden ignoriert.
 
