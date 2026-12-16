@@ -1688,10 +1688,25 @@ public final class Game {
     }
 
     void addBot(TeamState t, boolean passive) {
-        List<String> free = new ArrayList<>(Bot.NAMES);
-        for (Bot b : bots) free.remove(b.name);
-        String name = free.isEmpty() ? "Bot" + (bots.size() + 1) : free.get(java.util.concurrent.ThreadLocalRandom.current().nextInt(free.size()));
+        // Skins aus bots.skins ("Skin-Account" oder "Skin-Account:Anzeigename"), der Reihe nach vergeben
+        List<String> skins = plugin.getConfig().getStringList("bots.skins");
+        String skin = null, name = null;
+        for (String entry : skins) {
+            String[] parts = entry.split(":", 2);
+            String sk = parts[0].trim(), nm = parts.length > 1 ? parts[1].trim() : sk;
+            if (sk.isEmpty() || bots.stream().anyMatch(b -> nm.equals(b.name))) continue;
+            skin = sk;
+            name = nm;
+            break;
+        }
+        if (name == null) {   // mehr Bots als Skins → Keks-Namen, Skins wiederholen
+            List<String> free = new ArrayList<>(Bot.NAMES);
+            for (Bot b : bots) free.remove(b.name);
+            name = free.isEmpty() ? "Bot" + (bots.size() + 1) : free.get(java.util.concurrent.ThreadLocalRandom.current().nextInt(free.size()));
+            if (!skins.isEmpty()) skin = skins.get(bots.size() % skins.size()).split(":", 2)[0].trim();
+        }
         Bot b = new Bot(this, t, name, passive);
+        b.skin = skin;
         bots.add(b);
         t.bots.add(b);
         b.spawn();

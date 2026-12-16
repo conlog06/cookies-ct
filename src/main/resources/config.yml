@@ -190,6 +190,11 @@ bots:
   carry-min: 10           # sammelt so viele Kekse, bevor er zum Bäcker läuft …
   carry-max: 24           # … zufällig bis zu so vielen
   raid-chance: 0.25       # Chance, nach dem Abgeben einen gegnerischen Cube anzugreifen
+  # Skins der Bots: "Account" oder "Account:Anzeigename" (mit Skin nur Hose & Schuhe in Teamfarbe)
+  skins:
+    - JoelDerSchmale
+    - SujucDerBreite
+    - FireRaizer:Admin_Dummi
 
 # Keks-Duell 1 gegen 1 (/cookies duell [Spieler]) – eigene Duell-Elo
 duel:

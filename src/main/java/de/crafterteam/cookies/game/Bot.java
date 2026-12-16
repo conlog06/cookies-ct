@@ -35,6 +35,7 @@ final class Bot {
     final String name;
     final boolean passive;
     Mannequin body;
+    String skin;   // Minecraft-Account, dessen Skin der Bot trägt
     int carried;
     Task task;
     private Location target;
@@ -77,9 +78,13 @@ final class Bot {
             m.setImmovable(false);
             m.setCanPickupItems(false);
             m.setDescription(Msg.mm("<mut>Bot"));
+            if (skin != null && skin.matches("[A-Za-z0-9_]{3,16}"))
+                m.setProfile(io.papermc.paper.datacomponent.item.ResolvableProfile.resolvableProfile().name(skin).build());
             EntityEquipment eq = m.getEquipment();
-            eq.setHelmet(Items.leather(Material.LEATHER_HELMET, team.color));
-            eq.setChestplate(Items.leather(Material.LEATHER_CHESTPLATE, team.color));
+            if (skin == null) {
+                eq.setHelmet(Items.leather(Material.LEATHER_HELMET, team.color));
+                eq.setChestplate(Items.leather(Material.LEATHER_CHESTPLATE, team.color));
+            }
             eq.setLeggings(Items.leather(Material.LEATHER_LEGGINGS, team.color));
             eq.setBoots(Items.leather(Material.LEATHER_BOOTS, team.color));
             eq.setItemInMainHand(new ItemStack(passive ? Material.COOKIE : Material.STONE_SWORD));
