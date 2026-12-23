@@ -112,6 +112,7 @@ public final class GameManager {
             return;
         }
         try {
+            if (de.crafterteam.cookies.util.TurnierHook.shared()) plugin.resourcePack().send(p);
             lobby().join(p);
         } catch (RuntimeException ex) {
             Msg.send(p, "<bad>Runde konnte nicht erstellt werden: " + Msg.esc(String.valueOf(ex.getMessage())));
@@ -164,12 +165,15 @@ public final class GameManager {
     /** Runde vorbei: alle in die nächste Runde, alte Welt löschen. */
     void finished(Game g) {
         List<Player> players = g.players();
-        boolean auto = plugin.getConfig().getBoolean("auto-join", true);
+        // gemeinsamer Server: keine automatische nächste Runde, zurück in die Turnier-Lobby
+        boolean shared = de.crafterteam.cookies.util.TurnierHook.shared();
+        boolean auto = plugin.getConfig().getBoolean("auto-join", true) && !shared;
         Game next = null;
         if (auto && !players.isEmpty() && plugin.isEnabled()) next = lobby();
         for (Player p : players) {
             g.leave(p, next == null || !next.ready);
             if (next != null) next.join(p);
+            else if (shared) de.crafterteam.cookies.util.TurnierHook.toLobby(p);
         }
         games.remove(g);
         if (current == g) current = null;

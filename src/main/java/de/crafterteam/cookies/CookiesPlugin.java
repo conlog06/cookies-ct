@@ -79,7 +79,8 @@ public final class CookiesPlugin extends JavaPlugin implements Listener {
         CookiesCommand cmd = new CookiesCommand(this);
         getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS, e -> {
             e.registrar().register("cookies", "Cookies – Kekse sammeln, Cube füllen", List.of("keks", "kekse", "ck"), cmd);
-            if (getConfig().getBoolean("shortcuts.enabled", true)) {
+            // Kurzbefehle wie /join oder /leave nur auf einem eigenen Cookies-Server
+            if (getConfig().getBoolean("shortcuts.enabled", true) && !de.crafterteam.cookies.util.TurnierHook.shared()) {
                 for (String s : getConfig().getStringList("shortcuts.commands")) {
                     String n = s.toLowerCase(Locale.ROOT).trim();
                     if (n.isEmpty() || n.equals("cookies")) continue;
@@ -125,8 +126,10 @@ public final class CookiesPlugin extends JavaPlugin implements Listener {
     @EventHandler
     public void onJoin(PlayerJoinEvent e) {
         Player p = e.getPlayer();
-        resourcePack.send(p);
-        if (!getConfig().getBoolean("auto-join", true)) {
+        // Gemeinsamer Server mit dem Turnier-Plugin: Spieler nicht übernehmen, Pack erst beim Beitritt senden
+        boolean shared = de.crafterteam.cookies.util.TurnierHook.shared();
+        if (!shared) resourcePack.send(p);
+        if (shared || !getConfig().getBoolean("auto-join", true)) {
             Bukkit.getScheduler().runTaskLater(this, () -> {
                 if (p.isOnline() && games.get(p) == null) games.tryRejoin(p);
             }, 5L);
@@ -163,6 +166,10 @@ public final class CookiesPlugin extends JavaPlugin implements Listener {
 
     /** Optional: BungeeCord/Velocity – nach dem Verlassen auf den Lobby-Server. */
     public void sendToLobbyServer(Player p) {
+        if (de.crafterteam.cookies.util.TurnierHook.shared()) {   // gemeinsamer Server: zurück in die Turnier-Lobby
+            de.crafterteam.cookies.util.TurnierHook.toLobby(p);
+            return;
+        }
         String server = getConfig().getString("lobby-server", "");
         if (server == null || server.isBlank()) return;
         try (ByteArrayOutputStream b = new ByteArrayOutputStream(); DataOutputStream out = new DataOutputStream(b)) {
