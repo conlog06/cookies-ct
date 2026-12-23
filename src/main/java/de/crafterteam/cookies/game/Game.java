@@ -1554,6 +1554,17 @@ public final class Game {
                 Cosmetic.playWin(plugin, p);
             }
         }
+        // Turnier-System: Teams nach Cube-Füllstand (Sieger Platz 1), Kills pro Spieler
+        if (!tutorial() && de.crafterteam.cookies.util.TurnierHook.active()) {
+            de.crafterteam.cookies.util.TurnierHook.Result report = de.crafterteam.cookies.util.TurnierHook.result("cookies");
+            for (int i = 0; i < order.size(); i++) {
+                for (UUID id : order.get(i).members) {
+                    int[] rs = roundStats.get(id);
+                    report.add(id, Bukkit.getOfflinePlayer(id).getName(), i + 1, rs == null ? 0 : rs[0], 0);
+                }
+            }
+            report.send();
+        }
         summary();
         if (win != null) celebrate(win);
         plugin.stats().save();
