@@ -97,7 +97,7 @@ public final class ResourcePack implements org.bukkit.event.Listener {
 
     /** Hat der Spieler das Pack geladen? (eigene Sounds & Musik) */
     public boolean loaded(Player p) {
-        return loaded.contains(p.getUniqueId());
+        return loaded.contains(p.getUniqueId()) || de.crafterteam.cookies.util.TurnierHook.sharedPack(p);
     }
 
     @org.bukkit.event.EventHandler
@@ -121,7 +121,8 @@ public final class ResourcePack implements org.bukkit.event.Listener {
     }
 
     public void send(Player p) {
-        if (url == null) return;
+        // gemeinsamer Server: das Turnier-Plugin liefert ein Paket für alle Spielmodi aus
+        if (url == null || de.crafterteam.cookies.util.TurnierHook.sharedPack()) return;
         try {
             ResourcePackInfo info = ResourcePackInfo.resourcePackInfo(PACK_ID, URI.create(url), sha1);
             p.sendResourcePacks(ResourcePackRequest.resourcePackRequest()
