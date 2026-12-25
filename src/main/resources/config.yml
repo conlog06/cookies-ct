@@ -38,6 +38,7 @@ maps:
   - {name: 'Keks-Chaos 8x1', theme: baeckerei, teams: 8, team-size: 1}
   - {name: 'Keks-Rush 4x1', theme: candy, teams: 4, team-size: 1, mode: rush}
   - {name: 'Winter-Rush 2x2', theme: winter, teams: 2, team-size: 2, mode: rush}
+  - {name: 'Königreich 4x2', theme: baeckerei, teams: 4, team-size: 2, mode: koenig}
 
 players:
   min: 2
@@ -83,6 +84,8 @@ rejoin-seconds: 90
 
 # Zufalls-Events (Goldrausch, Keks-Meteor, Zuckerrausch, Doppelschicht, Offene Backstube)
 events:
+  supply-cookies: 48      # Keks-Kiste
+  lightning-seconds: 20   # Gewitter: so lange steht eine getroffene Maschine still
   enabled: true
   first-seconds: 180
   interval-seconds: 240
@@ -190,6 +193,7 @@ bots:
   carry-min: 10           # sammelt so viele Kekse, bevor er zum Bäcker läuft …
   carry-max: 24           # … zufällig bis zu so vielen
   raid-chance: 0.25       # Chance, nach dem Abgeben einen gegnerischen Cube anzugreifen
+  difficulty: mittel      # leicht | mittel | schwer (Spieler stimmen in der Map-Abstimmung ab)
   # Skins der Bots: "Account", "Account:Anzeigename" oder "datei.png:Anzeigename"
   # (PNG aus plugins/Cookies/skins/, wird einmalig über MineSkin signiert). Mit Skin nur Hose & Schuhe in Teamfarbe.
   skins:
@@ -242,3 +246,84 @@ report:
 editor:
   radius-chunks: 12       # Baufläche: ± so viele Chunks um 0/0
   paste-per-tick: 40000   # Blöcke pro Tick beim Laden einer eigenen Map
+
+# ── Neu in 1.5 ──────────────────────────────────────────────────────
+
+# Mehrere Runden gleichzeitig: so viele Wartelobbys stehen immer bereit (/cookies runden zum Wechseln)
+lobbies:
+  count: 2
+
+# Spezialisten-Klassen (Lobby-Slot 4): Sammler, Dieb, Baumeister, Wächter
+classes:
+  magnet-radius: 5
+
+# Basis-Verteidigung beim Händler (Kategorie Verteidigung)
+guards:
+  turret-price: 48
+  golem-price: 96
+  max-turrets: 2
+  max-golems: 1
+  base-radius: 18
+  turret-range: 11
+  turret-damage: 1.5
+  turret-cooldown-ticks: 25
+  golem-range: 8
+  golem-damage: 3
+
+# Modus Keks-Königreich (maps: mode: koenig)
+king:
+  goal: 300
+  radius: 6
+  points-per-second: 2
+  points-per-block: 1
+
+# Ping-Rad auf Taste F (Hand tauschen) in der Runde
+ping-wheel:
+  enabled: true
+
+# Battlepass pro Saison (Premium-Pfad: Recht cookies.battlepass.premium)
+battlepass:
+  enabled: true
+  xp-per-tier: 250
+
+# Prestige: ab diesem Level zurücksetzen gegen Symbol + Coins
+prestige:
+  level: 50
+  reward-coins: 500
+
+# Wochenend-Modus
+weekend:
+  enabled: true
+  days: [SATURDAY, SUNDAY]
+  timezone: Europe/Berlin
+  coins-multiplier: 2
+  xp-multiplier: 1.5
+  rush-weight: 2.5        # Rush-Maps kommen so viel öfter dran
+
+# Map-Bewertung nach der Runde (1–5 Sterne, beeinflusst die Map-Auswahl)
+map-rating:
+  enabled: true
+  min-votes: 3
+
+# Discord-Webhook (leer = aus)
+discord:
+  webhook-url: ""
+  username: Cookies
+  footer: "CrafterTeam · Cookies"
+  send:
+    games: true
+    seasons: true
+    reports: true
+    anticheat: true
+
+# Statistik-Webseite (eingebauter Webserver): http://<server>:8167/
+web:
+  enabled: true
+  port: 8167
+  title: "CrafterTeam Cookies"
+
+# Anti-Cheat light: Hintergrund-Auswertung, meldet Verdacht ans Team (cookies.report.notify)
+anticheat:
+  enabled: true
+  threshold: 3
+  cooldown-minutes: 5

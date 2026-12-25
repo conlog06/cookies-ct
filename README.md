@@ -26,6 +26,24 @@ Pro Runde eine frisch generierte **Landschaft** (kein Himmel, kein Void):
 - Landschaften: **Sommerwiese**, **Kirschblütental**, **Lebkuchendorf** (Schnee) · Varianten in `maps`
 - Die Map wird asynchron generiert – kein Lag für laufende Runden.
 
+## Neu in 1.5.0
+1. **Map-Events:** *Keks-Kiste* (landet am Fallschirm, wer sie zuerst öffnet, räumt ab) und *Gewitter* (Blitze legen Maschinen 20 s lahm).
+2. **Klassen** (Lobby-Slot 4, `/cookies klasse`): Sammler (Keks-Magnet), Dieb (+50 % klauen, Alarm später), Baumeister (Gratis-Wolle), Wächter (Diebe bekommen nur die Hälfte, Resistenz an der Basis).
+3. **Basis-Verteidigung** beim Händler: Keks-Turm (Schneebälle mit Verlangsamung) und Keks-Golem (verprügelt Eindringlinge).
+4. **Modus Keks-Königreich** (`mode: koenig`): allein in der Mitte stehen = Punkte, Cube-Blöcke geben Bonuspunkte.
+5. **Ping-Rad** auf Taste **F**: Angriff / Hilfe / Kekse / Verteidigen als Marker nur fürs Team.
+6. **Battlepass** pro Saison: 30 Stufen, kostenloser und Premium-Pfad (`cookies.battlepass.premium`), exklusive Kosmetik.
+7. **Titel** (`/cookies titel`): z. B. Meisterdieb, Krümelmonster-Jäger, Keks-König – vor dem Namen in Tab & Chat.
+8. **Haustiere** als Kosmetik (Katze, Hase, Küken, Axolotl, Biene, Fuchs).
+9. **Prestige** ab Level 50 (`/cookies prestige`): Level zurück, Symbol ✦ + Coins.
+10. **Wochenend-Modus:** Sa/So doppelte Coins, 1,5× XP, öfter Rush-Maps.
+11. **Map-Bewertung** nach jeder Runde (1–5 Sterne), gut bewertete Maps kommen öfter.
+12. **Discord-Webhook** (`discord.webhook-url`): Runden, Saison-Sieger, Reports, Anti-Cheat-Verdacht.
+13. **Statistik-Webseite** auf Port 8167: Bestenlisten, Spielerprofile, `/api/top/<wert>`.
+14. **Mehrere Runden gleichzeitig** (`lobbies.count`, Standard 2), Wechsel über `/cookies runden` oder das Menü.
+15. **Bot-Stärke** leicht/mittel/schwer in der Abstimmung, Bots weichen Hindernissen besser aus.
+16. **Anti-Cheat light:** Hintergrund-Auswertung (Reichweite, Klicks, Tempo, Schweben) meldet Verdacht mit Replay ans Team.
+
 ## 1.4.6
 - **Eigene Bot-Skins aus PNG:** `bots.skins` nimmt jetzt auch `datei.png:Name` (Datei in `plugins/Cookies/skins/`). Das Plugin lässt die Datei einmalig über MineSkin signieren und speichert das Ergebnis in `skins/cache.yml`. Admin_Dummi nutzt jetzt seinen eigenen Skin (`admin_dummi.png`).
 

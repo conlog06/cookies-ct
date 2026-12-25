@@ -18,7 +18,7 @@ public final class GameManager {
 
     private final CookiesPlugin plugin;
     private final List<Game> games = new ArrayList<>();
-    private Game current;
+    private final List<Game> lobbies = new ArrayList<>();   // offene Wartelobbys (mehrere parallel)
     private int nextId = 1;
     private String lastVariant;
 
@@ -36,8 +36,23 @@ public final class GameManager {
         return null;
     }
 
+    /** Die Lobby, in die ein neuer Spieler käme. */
     public Game current() {
-        return current;
+        return lobby();
+    }
+
+    /** Alle offenen Wartelobbys. */
+    public List<Game> lobbies() {
+        cleanLobbies();
+        return new ArrayList<>(lobbies);
+    }
+
+    private int lobbyCount() {
+        return Math.max(1, Math.min(6, plugin.getConfig().getInt("lobbies.count", 2)));
+    }
+
+    private void cleanLobbies() {
+        lobbies.removeIf(g -> g.destroyed || !games.contains(g) || g.state == Game.State.RUNNING || g.state == Game.State.ENDING);
     }
 
     public List<Game.Variant> variants() {
@@ -49,7 +64,8 @@ public final class GameManager {
                 int teams = Math.max(2, Math.min(8, Integer.parseInt(String.valueOf(m.get("teams")))));
                 int size = Math.max(1, Math.min(8, Integer.parseInt(String.valueOf(m.get("team-size")))));
                 String mode = String.valueOf(m.get("mode"));
-                Game.Mode md = "rush".equalsIgnoreCase(mode) ? Game.Mode.RUSH : Game.Mode.CLASSIC;
+                Game.Mode md = "rush".equalsIgnoreCase(mode) ? Game.Mode.RUSH
+                        : "koenig".equalsIgnoreCase(mode) || "king".equalsIgnoreCase(mode) || "königreich".equalsIgnoreCase(mode) ? Game.Mode.KING : Game.Mode.CLASSIC;
                 Object custom = m.get("custom");
                 String c = custom == null || String.valueOf(custom).isBlank() ? null : String.valueOf(custom);
                 if (c != null && !de.crafterteam.cookies.map.CustomMap.exists(plugin, c)) continue;   // Map-Datei fehlt
@@ -62,23 +78,70 @@ public final class GameManager {
         return out;
     }
 
+    /** Zufällige Variante – gewichtet nach Map-Bewertung, am Wochenende öfter Rush, nicht doppelt mit offenen Lobbys. */
     private Game.Variant pickVariant() {
         List<Game.Variant> all = variants();
-        if (all.size() > 1) all.removeIf(v -> v.name().equals(lastVariant));
-        Game.Variant v = all.get(ThreadLocalRandom.current().nextInt(all.size()));
+        java.util.Set<String> open = new java.util.HashSet<>();
+        for (Game g : lobbies) open.add(g.variant.name());
+        if (all.size() > open.size() + 1) all.removeIf(v -> open.contains(v.name()) || v.name().equals(lastVariant));
+        else if (all.size() > 1) all.removeIf(v -> v.name().equals(lastVariant));
+        boolean weekend = de.crafterteam.cookies.util.Weekend.active(plugin.getConfig());
+        double rushBoost = weekend ? plugin.getConfig().getDouble("weekend.rush-weight", 2.5) : 1;
+        double sum = 0;
+        double[] w = new double[all.size()];
+        for (int i = 0; i < all.size(); i++) {
+            w[i] = plugin.ratings().weight(all.get(i).name()) * (all.get(i).mode() == Game.Mode.RUSH ? rushBoost : 1);
+            sum += w[i];
+        }
+        double r = ThreadLocalRandom.current().nextDouble() * sum;
+        Game.Variant v = all.getLast();
+        for (int i = 0; i < all.size(); i++) {
+            r -= w[i];
+            if (r <= 0) {
+                v = all.get(i);
+                break;
+            }
+        }
         lastVariant = v.name();
         return v;
     }
 
-    /** Aktuelle Lobby (erstellt bei Bedarf eine neue Runde). */
+    private Game newLobby() {
+        long t = System.currentTimeMillis();
+        Game g = Game.create(plugin, nextId++, pickVariant());
+        games.add(g);
+        lobbies.add(g);
+        plugin.getLogger().info("Neue Lobby: " + g.variant.name() + " (" + (System.currentTimeMillis() - t) + " ms)");
+        return g;
+    }
+
+    /**
+     * Beste offene Lobby (die vollste, die noch Platz hat). Hält immer lobbies.count Wartelobbys bereit;
+     * sind alle voll, kommt eine zusätzliche dazu.
+     */
     public Game lobby() {
-        if (current == null || current.state == Game.State.ENDING || current.state == Game.State.RUNNING) {
-            long t = System.currentTimeMillis();
-            current = Game.create(plugin, nextId++, pickVariant());
-            games.add(current);
-            plugin.getLogger().info("Neue Runde: " + current.variant.name() + " (" + (System.currentTimeMillis() - t) + " ms)");
+        cleanLobbies();
+        while (lobbies.size() < lobbyCount()) newLobby();
+        Game best = null;
+        for (Game g : lobbies) {
+            if (g.playerCount() >= g.maxPlayers()) continue;
+            if (best == null || (g.ready && !best.ready) || (g.ready == best.ready && g.playerCount() > best.playerCount())) best = g;
         }
-        return current;
+        return best != null ? best : newLobby();
+    }
+
+    /** Bestimmte Lobby betreten (Lobby-Auswahl). */
+    public void joinLobby(Player p, Game target) {
+        Game cur = get(p);
+        if (cur == target || !lobbies.contains(target)) return;
+        if (cur != null) {
+            if (cur.state == Game.State.RUNNING && !cur.isSpectator(p)) {
+                Msg.send(p, "<bad>Du bist gerade in einer Runde.");
+                return;
+            }
+            cur.leave(p, !target.ready);
+        }
+        target.join(p);
     }
 
     /** Neue Runde für eine abgestimmte Variante (wird erst nach dem Umzug "current"). */
@@ -91,7 +154,8 @@ public final class GameManager {
     /** Abstimmung: alte Lobby durch die neue ersetzen. */
     void replaced(Game old, Game ng) {
         games.remove(old);
-        if (current == old) current = ng;
+        int i = lobbies.indexOf(old);
+        if (i >= 0) lobbies.set(i, ng);
         old.destroy();
     }
 
@@ -176,7 +240,7 @@ public final class GameManager {
             else if (shared) de.crafterteam.cookies.util.TurnierHook.toLobby(p);
         }
         games.remove(g);
-        if (current == g) current = null;
+        lobbies.remove(g);
         g.destroy();
     }
 
@@ -320,7 +384,7 @@ public final class GameManager {
     public void shutdownAll() {
         for (Game g : new ArrayList<>(games)) g.destroy();
         games.clear();
-        current = null;
+        lobbies.clear();
     }
 
     /** Übrig gebliebene Welten nach Absturz löschen. */

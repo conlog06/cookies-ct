@@ -54,7 +54,10 @@ public final class TeamState {
         return base.cubeCells.size();
     }
 
+    int kingPoints, kingGoal;   // Modus Keks-Königreich (kingGoal > 0)
+
     public double progress() {
+        if (kingGoal > 0) return Math.min(1, kingPoints / (double) kingGoal);
         return cubeSize() == 0 ? 0 : filled / (double) cubeSize();
     }
 

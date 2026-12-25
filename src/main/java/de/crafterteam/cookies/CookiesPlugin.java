@@ -34,6 +34,11 @@ public final class CookiesPlugin extends JavaPlugin implements Listener {
     private de.crafterteam.cookies.report.Reports reports;
     private de.crafterteam.cookies.editor.MapEditor editor;
     private de.crafterteam.cookies.net.SkinCache skins;
+    private de.crafterteam.cookies.stats.Titles titles;
+    private de.crafterteam.cookies.stats.Battlepass battlepass;
+    private de.crafterteam.cookies.stats.MapRatings ratings;
+    private de.crafterteam.cookies.game.Pets pets;
+    private de.crafterteam.cookies.web.StatsWeb web;
 
     @Override
     public void onEnable() {
@@ -47,6 +52,9 @@ public final class CookiesPlugin extends JavaPlugin implements Listener {
         coins = new de.crafterteam.cookies.stats.Coins(this);
         ranked = new de.crafterteam.cookies.stats.Ranked(this);
         quests = new de.crafterteam.cookies.stats.Quests(this);
+        titles = new de.crafterteam.cookies.stats.Titles(this);
+        battlepass = new de.crafterteam.cookies.stats.Battlepass(this);
+        ratings = new de.crafterteam.cookies.stats.MapRatings(this);
         de.crafterteam.cookies.util.Sfx.init(this);
         lobbyDb.start();
         resourcePack = new de.crafterteam.cookies.net.ResourcePack(this);
@@ -75,6 +83,11 @@ public final class CookiesPlugin extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(this, this);
         getServer().getMessenger().registerOutgoingPluginChannel(this, "BungeeCord");
         Bukkit.getScheduler().runTaskTimer(this, stats::save, 20L * 300, 20L * 300);
+        pets = new de.crafterteam.cookies.game.Pets(this);
+        pets.start();
+        web = new de.crafterteam.cookies.web.StatsWeb(this);
+        web.start();
+        Bukkit.getScheduler().runTaskTimer(this, this::announceSeason, 20L * 60, 20L * 3600);
 
         CookiesCommand cmd = new CookiesCommand(this);
         getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS, e -> {
@@ -102,6 +115,8 @@ public final class CookiesPlugin extends JavaPlugin implements Listener {
     @Override
     public void onDisable() {
         if (editor != null) editor.shutdown();
+        if (pets != null) pets.stop();
+        if (web != null) web.stop();
         if (holograms != null) holograms.stop();
         if (games != null) games.shutdownAll();
         if (stats != null) stats.save();
@@ -122,10 +137,45 @@ public final class CookiesPlugin extends JavaPlugin implements Listener {
     public de.crafterteam.cookies.report.Reports reports() { return reports; }
     public de.crafterteam.cookies.editor.MapEditor editor() { return editor; }
     public de.crafterteam.cookies.net.SkinCache skins() { return skins; }
+    public de.crafterteam.cookies.stats.Titles titles() { return titles; }
+    public de.crafterteam.cookies.stats.Battlepass battlepass() { return battlepass; }
+    public de.crafterteam.cookies.stats.MapRatings ratings() { return ratings; }
+    public de.crafterteam.cookies.game.Pets pets() { return pets; }
+
+    /** Saisonwechsel: Top 3 der alten Saison einmalig an Discord. */
+    private void announceSeason() {
+        java.io.File f = new java.io.File(getDataFolder(), "data.yml");
+        org.bukkit.configuration.file.YamlConfiguration y = org.bukkit.configuration.file.YamlConfiguration.loadConfiguration(f);
+        int now = de.crafterteam.cookies.stats.Ranked.season();
+        int done = y.getInt("discord-season", 0);
+        if (done == now) return;
+        y.set("discord-season", now);
+        try {
+            y.save(f);
+        } catch (java.io.IOException ignored) {
+        }
+        if (done == 0) return;   // erster Start: nichts nachträglich melden
+        java.util.List<String[]> rows = new java.util.ArrayList<>();
+        for (de.crafterteam.cookies.stats.Stats.Entry e : stats.snapshot()) {
+            int peak = e.get("season") == done ? Math.max(e.get("season_peak"), e.get("elo")) : e.get("season_last") == done ? e.get("season_last_peak") : 0;
+            if (peak > 0) rows.add(new String[]{e.name(), String.valueOf(peak)});
+        }
+        rows.sort((a, b) -> Integer.compare(Integer.parseInt(b[1]), Integer.parseInt(a[1])));
+        StringBuilder top = new StringBuilder();
+        String[] medal = {"🥇", "🥈", "🥉"};
+        for (int i = 0; i < Math.min(3, rows.size()); i++)
+            top.append(medal[i]).append(' ').append(rows.get(i)[0]).append(" – ").append(rows.get(i)[1]).append(" Elo (")
+                    .append(de.crafterteam.cookies.stats.Ranked.tier(Integer.parseInt(rows.get(i)[1])).name()).append(")\n");
+        de.crafterteam.cookies.util.Discord.send(this, "seasons", "🏆 Saison " + de.crafterteam.cookies.stats.Ranked.seasonName(done) + " ist vorbei!",
+                rows.isEmpty() ? "Keine Ranked-Runden." : top.toString(), 0xFFD166, java.util.List.of());
+    }
 
     @EventHandler
     public void onJoin(PlayerJoinEvent e) {
         Player p = e.getPlayer();
+        Bukkit.getScheduler().runTaskLater(this, () -> {
+            if (p.isOnline()) battlepass.claim(p);   // z. B. Premium nachträglich bekommen
+        }, 40L);
         // Gemeinsamer Server mit dem Turnier-Plugin: Spieler nicht übernehmen, Pack erst beim Beitritt senden
         boolean shared = de.crafterteam.cookies.util.TurnierHook.shared();
         if (!shared) resourcePack.send(p);

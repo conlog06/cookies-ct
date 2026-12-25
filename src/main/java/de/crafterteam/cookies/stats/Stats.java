@@ -71,6 +71,13 @@ public final class Stats {
         return entries.get(id);
     }
 
+    /** Kopie aller Einträge (für andere Threads, z. B. die Statistik-Webseite). */
+    public List<Entry> snapshot() {
+        List<Entry> out = new ArrayList<>(entries.size());
+        for (Entry e : entries.values()) out.add(new Entry(e.id(), e.name(), new HashMap<>(e.values())));
+        return out;
+    }
+
     public List<Entry> top(String key, int n) {
         List<Entry> l = new ArrayList<>(entries.values());
         l.removeIf(e -> e.get(key) <= 0);

@@ -41,7 +41,9 @@ final class RoundFeatures {
         METEOR("Keks-Meteor", "<pri>Ein Keks-Meteor schlägt gleich ein – wer ist zuerst da?"),
         ZUCKERRAUSCH("Zuckerrausch", "<info>Alle bekommen 60 s Schnelligkeit II & Eile!"),
         DOPPELSCHICHT("Doppelschicht", "<ok>Alle Maschinen produzieren 60 s doppelt so schnell!"),
-        BACKSTUBE("Offene Backstube", "<pri>Cube-Blöcke kosten 60 s lang 1 Keks weniger!");
+        BACKSTUBE("Offene Backstube", "<pri>Cube-Blöcke kosten 60 s lang 1 Keks weniger!"),
+        KEKSKISTE("Keks-Kiste", "<acc>Eine Keks-Kiste schwebt am Fallschirm herab – wer sie zuerst öffnet, räumt ab!"),
+        GEWITTER("Gewitter", "<info>Blitze legen 60 s lang zufällige Maschinen lahm!");
 
         final String name, desc;
 
@@ -57,6 +59,11 @@ final class RoundFeatures {
     boolean goldRush;
     int spawnerBoost = 1;   // Keks-Quellen schneller (Event Goldrausch)
     private Event active;
+    private boolean thunder;
+    // Keks-Kiste
+    private org.bukkit.block.Block supply;
+    private int supplyLeft;
+    private boolean supplyOpened;
     private int eventLeft;
     private int nextEvent;
     // Boss
@@ -97,6 +104,8 @@ final class RoundFeatures {
     void second() {
         tick++;
         tickEvents();
+        if (thunder && tick % 8 == 0) lightning();
+        tickSupply();
         tickBoss();
         tickTraps();
         tickShields();
@@ -144,10 +153,21 @@ final class RoundFeatures {
             }
             case DOPPELSCHICHT -> machineBoost = 2;
             case BACKSTUBE -> cubeDiscount = 1;
+            case KEKSKISTE -> supplyDrop();
+            case GEWITTER -> {
+                thunder = true;
+                g.world.setStorm(true);
+                g.world.setThundering(true);
+            }
         }
     }
 
     private void endEvent() {
+        if (thunder) {
+            g.world.setStorm(false);
+            g.world.setThundering(false);
+        }
+        thunder = false;
         active = null;
         machineBoost = 1;
         cubeDiscount = 0;
@@ -189,10 +209,93 @@ final class RoundFeatures {
         }, 200L);
     }
 
+    /** Zufällige Stelle auf dem Spielfeld (zwischen Mitte und Basen). */
+    private Location randomSpot() {
+        double dist = g.layout != null && g.layout.custom ? g.layout.radius * 0.6 : MapGenerator.dist(g.variant.teams());
+        double a = ThreadLocalRandom.current().nextDouble() * Math.PI * 2;
+        double rad = dist * (0.3 + ThreadLocalRandom.current().nextDouble() * 0.4);
+        Location c = g.centerSource();
+        int x = (int) Math.round(c.getX() + Math.cos(a) * rad), z = (int) Math.round(c.getZ() + Math.sin(a) * rad);
+        Block top = g.world.getHighestBlockAt(x, z, org.bukkit.HeightMap.MOTION_BLOCKING_NO_LEAVES);
+        return top.getLocation().add(0, 1, 0);
+    }
+
+    /** Keks-Kiste: 8 s Fallschirm (Partikel), dann steht eine Truhe voller Beute da. */
+    private void supplyDrop() {
+        Location at = randomSpot();
+        g.broadcast("<acc>📦 Die Keks-Kiste landet bei <txt>X " + at.getBlockX() + " Z " + at.getBlockZ() + " <mut>(goldener Lichtstrahl)");
+        for (int i = 0; i < 8; i++) {
+            int step = i;
+            Bukkit.getScheduler().runTaskLater(g.plugin, () -> {
+                if (g.state != Game.State.RUNNING) return;
+                for (int y = 0; y < 40; y += 2)
+                    g.world.spawnParticle(Particle.DUST, at.clone().add(0.5, y, 0.5), 2, 0.1, 0.1, 0.1, 0, new Particle.DustOptions(Color.fromRGB(0xFFD166), 2f));
+                Location fall = at.clone().add(0.5, 32 - step * 4, 0.5);
+                g.world.spawnParticle(Particle.CLOUD, fall.clone().add(0, 1.5, 0), 20, 1, 0.1, 1, 0);
+                g.world.spawnParticle(Particle.BLOCK, fall, 6, 0.3, 0.3, 0.3, org.bukkit.Material.BARREL.createBlockData());
+            }, i * 20L);
+        }
+        Bukkit.getScheduler().runTaskLater(g.plugin, () -> {
+            if (g.state != Game.State.RUNNING) return;
+            Block b = at.getBlock();
+            b.setType(org.bukkit.Material.CHEST, false);
+            if (b.getState() instanceof org.bukkit.block.Chest chest) {
+                org.bukkit.inventory.Inventory inv = chest.getBlockInventory();
+                int cookies = cfg().getInt("events.supply-cookies", 48);
+                ThreadLocalRandom r = ThreadLocalRandom.current();
+                for (int left = cookies; left > 0; left -= 16) inv.setItem(r.nextInt(27), new ItemStack(Items.COOKIE, Math.min(16, left)));
+                inv.addItem(Items.cookieBlock(4), new ItemStack(org.bukkit.Material.GOLDEN_APPLE, 2), new ItemStack(org.bukkit.Material.ENDER_PEARL, 1));
+            }
+            supply = b;
+            supplyLeft = 90;
+            supplyOpened = false;
+            g.world.playSound(at, Sound.BLOCK_ANVIL_LAND, 1f, 1.2f);
+            g.world.spawnParticle(Particle.EXPLOSION, at.clone().add(0.5, 0.5, 0.5), 3, 0.5, 0.2, 0.5, 0);
+        }, 160L);
+    }
+
+    private void tickSupply() {
+        if (supply == null) return;
+        if (supply.getType() != org.bukkit.Material.CHEST || --supplyLeft <= 0) {
+            supply.setType(org.bukkit.Material.AIR, false);
+            supply = null;
+            return;
+        }
+        if (tick % 2 == 0) g.world.spawnParticle(Particle.WAX_ON, supply.getLocation().add(0.5, 1.2, 0.5), 3, 0.3, 0.2, 0.3, 0);
+    }
+
+    /** Aus dem Listener: jemand öffnet eine Truhe. */
+    boolean supplyOpened(Player p, Block b) {
+        if (supply == null || !supply.equals(b)) return false;
+        if (!supplyOpened) {
+            supplyOpened = true;
+            TeamState t = g.team(p);
+            g.broadcast("<acc>📦 " + (t == null ? "<txt>" : t.color.tag()) + Msg.esc(p.getName()) + " <mut>hat die Keks-Kiste geknackt!");
+            supplyLeft = Math.min(supplyLeft, 20);   // noch 20 s zum Ausräumen
+        }
+        return true;
+    }
+
+    /** Gewitter: Blitz auf eine zufällige gebaute Maschine → 20 s keine Produktion. */
+    private void lightning() {
+        List<Machine> all = new java.util.ArrayList<>();
+        for (TeamState t : g.teams.values()) for (Machine m : t.machines) if (m.built()) all.add(m);
+        if (all.isEmpty()) {
+            g.world.strikeLightningEffect(randomSpot());
+            return;
+        }
+        Machine m = all.get(ThreadLocalRandom.current().nextInt(all.size()));
+        g.world.strikeLightningEffect(m.center());
+        m.disabledUntil = g.secondsPlayed() + cfg().getInt("events.lightning-seconds", 20);
+        m.updateLabel();
+        for (TeamState t : g.teams.values())
+            if (t.machines.contains(m)) g.teamMessage(t, "<info>⚡ Ein Blitz hat eure " + m.type.displayName() + " getroffen – 20 s Pause!");
+    }
+
     // ── Krümelmonster ────────────────────────────────────────────────
 
     private void tickBoss() {
-        if (!cfg().getBoolean("boss.enabled", true) || g.tutorial() || g.duel()) return;
+        if (!cfg().getBoolean("boss.enabled", true) || g.tutorial() || g.duel() || g.king()) return;
         if (!bossSpawned && g.secondsPlayed() >= cfg().getInt("boss.minute", 8) * 60 / (g.rush() ? 2 : 1)) spawnBoss();
         if (boss == null) return;
         if (boss.isDead() || !boss.isValid()) {
@@ -373,6 +476,7 @@ final class RoundFeatures {
                 + ") bekommt <acc>" + reward + " Kekse <mut>+ Stärke.");
         g.updateBar(t);
         g.plugin.levels().xp(winner, 20);
+        if (killer != null) g.plugin.stats().add(killer.getUniqueId(), killer.getName(), "boss_kills", 1);
     }
 
     // ── Fallen & Schild ──────────────────────────────────────────────
@@ -470,6 +574,11 @@ final class RoundFeatures {
     // ── Ping ─────────────────────────────────────────────────────────
 
     void ping(Player p) {
+        ping(p, null);
+    }
+
+    /** kind: attack, help, cookies, defend – null = automatisch (Gegner in der Nähe → Angriff). */
+    void ping(Player p, String kind) {
         TeamState t = g.team(p);
         if (t == null) return;
         long now = System.currentTimeMillis();
@@ -484,7 +593,23 @@ final class RoundFeatures {
             TeamState ot = g.team(o);
             if (ot != null && ot != t && o.getLocation().distanceSquared(loc) < 9) enemy = o;
         }
-        String what = enemy != null ? "<bad>Gegner hier!" : "<acc>Hierhin!";
+        String what = kind == null ? (enemy != null ? "<bad>Gegner hier!" : "<acc>Hierhin!") : switch (kind) {
+            case "attack" -> "<bad>⚔ Angriff hier!";
+            case "help" -> "<acc>🆘 Hilfe!";
+            case "cookies" -> "<pri>🍪 Kekse hier!";
+            case "defend" -> "<info>🛡 Verteidigen!";
+            default -> "<acc>Hierhin!";
+        };
+        // Marker nur fürs eigene Team sichtbar
+        org.bukkit.entity.TextDisplay marker = g.world.spawn(loc.clone().add(0, 1.8, 0), org.bukkit.entity.TextDisplay.class, td -> {
+            td.text(Msg.mm(what + "\n<txt>" + Msg.esc(p.getName())));
+            td.setBillboard(org.bukkit.entity.Display.Billboard.CENTER);
+            td.setSeeThrough(true);
+            td.setPersistent(false);
+            td.setVisibleByDefault(false);
+        });
+        for (Player m : g.members(t)) m.showEntity(g.plugin, marker);
+        Bukkit.getScheduler().runTaskLater(g.plugin, marker::remove, 160L);
         for (Player m : g.members(t)) {
             int d = (int) m.getLocation().distance(loc);
             m.sendMessage(Msg.prefixed(t.color.tag() + "📍 " + Msg.esc(p.getName()) + ": " + what + " <dim>(" + d + " Blöcke, X "

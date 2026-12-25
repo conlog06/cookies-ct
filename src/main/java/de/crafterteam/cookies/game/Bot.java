@@ -163,7 +163,7 @@ final class Bot {
             return;
         }
         // Kampf: Gegner in der Nähe?
-        Player near = nearestEnemy(here, task == Task.FIGHT ? 14 : 7);
+        Player near = nearestEnemy(here, (task == Task.FIGHT ? 14 : 7) * lvl(0.7, 1, 1.3));
         if (near != null) {
             if (task != Task.FIGHT) task = Task.FIGHT;
             enemy = near;
@@ -192,7 +192,7 @@ final class Bot {
                 target = stand;
                 if (here.distanceSquared(stand) < 2.2 * 2.2) {
                     deliver();
-                    double raid = cfg().getDouble("bots.raid-chance", 0.25);
+                    double raid = cfg().getDouble("bots.raid-chance", 0.25) * lvl(0.4, 1, 1.8);
                     TeamState victim = raidTarget();
                     if (victim != null && ThreadLocalRandom.current().nextDouble() < raid) {
                         task = Task.RAID;
@@ -309,13 +309,13 @@ final class Bot {
     }
 
     private void attack() {
-        double dmg = cfg().getDouble("bots.damage", 2.5);
+        double dmg = cfg().getDouble("bots.damage", 2.5) * lvl(0.6, 1, 1.4);
         body.swingMainHand();
         g.botHit(enemy, this);
         enemy.damage(dmg, body);
         Vector kb = enemy.getLocation().toVector().subtract(body.getLocation().toVector()).setY(0);
         if (kb.lengthSquared() > 0.01) enemy.setVelocity(enemy.getVelocity().add(kb.normalize().multiply(0.35).setY(0.25)));
-        hitCooldown = 14 + ThreadLocalRandom.current().nextInt(8);
+        hitCooldown = (int) Math.round((14 + ThreadLocalRandom.current().nextInt(8)) * lvl(1.4, 1, 0.75));
     }
 
     /** Getroffen: kurz Rückstoß wirken lassen. */
@@ -340,15 +340,30 @@ final class Bot {
 
     // ── Laufen ───────────────────────────────────────────────────────
 
+    private double detour;
+    private int detourTicks;
+
+    /** Wert je nach Bot-Stärke (leicht / mittel / schwer). */
+    private double lvl(double easy, double normal, double hard) {
+        return switch (g.botLevel()) {
+            case "leicht" -> easy;
+            case "schwer" -> hard;
+            default -> normal;
+        };
+    }
+
     private void step(Location here) {
-        double speed = cfg().getDouble("bots.speed", 0.21) * (task == Task.FIGHT ? 1.15 : 1);
+        double speed = cfg().getDouble("bots.speed", 0.21) * (task == Task.FIGHT ? 1.15 : 1) * lvl(0.85, 1, 1.12);
         Vector dir = target.toVector().subtract(here.toVector()).setY(0);
         double dist = dir.length();
         if (dist < 0.3) return;
         dir.multiply(1 / dist);
         double len = Math.min(speed, dist);
-        // Hindernis? Alternativen ±45°/±90° probieren
-        double[] angles = {0, 45, -45, 90, -90};
+        // Hindernis? Erst die zuletzt erfolgreiche Umweg-Richtung, dann ±30°…±135°
+        double[] base = {0, 30, -30, 60, -60, 90, -90, 135, -135};
+        double[] angles = new double[base.length + 1];
+        angles[0] = detour;
+        System.arraycopy(base, 0, angles, 1, base.length);
         for (double a : angles) {
             Vector d = rotate(dir, Math.toRadians(a)).multiply(len);
             double nx = here.getX() + d.getX(), nz = here.getZ() + d.getZ();
@@ -358,7 +373,14 @@ final class Bot {
             Location next = new Location(g.world, nx, ny, nz);
             next.setDirection(d.clone().setY(0));
             body.teleport(next);
-            stuck = a == 0 ? 0 : stuck + 1;
+            if (a == 0) {
+                stuck = 0;
+                if (--detourTicks <= 0) detour = 0;
+            } else {
+                stuck++;
+                detour = a;          // Umweg ein paar Schritte beibehalten (kein Zickzack)
+                detourTicks = 12;
+            }
             return;
         }
         stuck++;

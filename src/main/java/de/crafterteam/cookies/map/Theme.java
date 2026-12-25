@@ -57,6 +57,7 @@ public enum Theme {
 
     public String displayName() { return displayName; }
     public long time() { return time; }
+    public Material icon() { return top == Material.GRASS_BLOCK && log == Material.CHERRY_LOG ? Material.CHERRY_LEAVES : top; }
 
     public static Theme parse(String s) {
         if (s == null) return BAECKEREI;

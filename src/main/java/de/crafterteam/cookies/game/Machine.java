@@ -71,8 +71,14 @@ public final class Machine {
     }
 
     /** Pro Sekunde: produzieren. speed = 1 + Upgrade-Bonus. */
-    void tickSecond(double speed, int cap) {
+    int disabledUntil;   // Gewitter: bis zu dieser Spielsekunde keine Produktion
+
+    void tickSecond(double speed, int cap, int now) {
         if (!built()) return;
+        if (disabledUntil > now) {
+            origin.getWorld().spawnParticle(Particle.ELECTRIC_SPARK, origin.getLocation().add(0.5, type.height(), 0.5), 4, 0.4, 0.3, 0.4, 0);
+            return;
+        }
         prodAcc += speed;
         if (prodAcc < type.interval()) return;
         prodAcc -= type.interval();

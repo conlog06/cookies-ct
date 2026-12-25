@@ -160,6 +160,9 @@ public final class GameListener implements Listener {
                 return;
             }
         }
+        // Keks-Kiste (Event)
+        if (e.getAction() == Action.RIGHT_CLICK_BLOCK && e.getClickedBlock() != null && e.getClickedBlock().getType() == Material.CHEST && running(g, p))
+            g.features.supplyOpened(p, e.getClickedBlock());
         // Spion-Fernrohr: Infos zu allen Teams
         if (item != null && item.getType() == Material.SPYGLASS && running(g, p)) {
             Long l0 = lastUse.get(p.getUniqueId());
@@ -269,6 +272,20 @@ public final class GameListener implements Listener {
                 item.setAmount(item.getAmount() - 1);
                 p.playSound(p.getLocation(), Sound.ENTITY_GHAST_SHOOT, 0.7f, 1.2f);
             }
+            case "class" -> {
+                e.setCancelled(true);
+                if (!debounce) Menus.classes(g, p);
+            }
+            case "guard_turm", "guard_golem" -> {
+                e.setCancelled(true);
+                if (debounce || !running(g, p)) break;
+                if (e.getClickedBlock() == null || e.getAction() != Action.RIGHT_CLICK_BLOCK) {
+                    Msg.send(p, "<mut>Rechtsklick auf den Boden in eurer Basis.");
+                    break;
+                }
+                Location at = e.getClickedBlock().getRelative(e.getBlockFace()).getLocation().add(0.5, 0, 0.5);
+                if (g.placeGuard(p, id.equals("guard_turm") ? Guard.Type.TURM : Guard.Type.GOLEM, at)) item.setAmount(item.getAmount() - 1);
+            }
             default -> {
                 if (id.startsWith("machine:")) {
                     e.setCancelled(true);
@@ -329,6 +346,7 @@ public final class GameListener implements Listener {
         g.achieve(p, Achievement.FIRST_MACHINE, 1);
         g.achieve(p, Achievement.TYCOON, 1);
         g.quest(p, de.crafterteam.cookies.stats.Quests.Type.MACHINE, 1);
+        plugin.stats().add(p.getUniqueId(), p.getName(), "machines_built", 1);
         if (g.tutorial != null) g.tutorial.event(p, Tutorial.Step.MACHINE);
         g.teamMessage(t, "<acc>" + Msg.esc(p.getName()) + " <mut>stellt eine <txt>" + type.displayName() + " <mut>auf.");
         p.playSound(c, Sound.BLOCK_BEACON_ACTIVATE, 0.6f, 1.6f);
@@ -362,6 +380,23 @@ public final class GameListener implements Listener {
             Bot bot = g.bot(e.getEntity());
             if (bot != null) {
                 botDamage(g, bot, e);
+                return;
+            }
+            Guard gd = g.guard(e.getEntity());
+            if (gd != null) {
+                Player by = e instanceof EntityDamageByEntityEvent ee2 ? attacker(ee2.getDamager()) : null;
+                if (g.state != Game.State.RUNNING || by == null || !running(g, by) || g.team(by) == gd.team) {
+                    e.setCancelled(true);
+                    return;
+                }
+                if (e.getFinalDamage() >= gd.body.getHealth()) {
+                    e.setCancelled(true);
+                    gd.died(by);
+                }
+                return;
+            }
+            if (plugin.pets().isPet(e.getEntity())) {
+                e.setCancelled(true);
                 return;
             }
             if (g.npcs.containsKey(e.getEntity().getUniqueId()) || e.getEntity() instanceof Villager) e.setCancelled(true);
@@ -531,6 +566,7 @@ public final class GameListener implements Listener {
             g.cubeChanged(cubeOwner);
             g.achieve(p, Achievement.SABOTEUR, 1);
             g.quest(p, de.crafterteam.cookies.stats.Quests.Type.SABOTAGE, 1);
+            plugin.stats().add(p.getUniqueId(), p.getName(), "sabotaged", 1);
             plugin.reports().broke(p);
             if (g.tutorial != null) g.tutorial.event(p, Tutorial.Step.RAID);
             long now = System.currentTimeMillis();
@@ -579,6 +615,13 @@ public final class GameListener implements Listener {
     public void onEntityDeath(org.bukkit.event.entity.EntityDeathEvent e) {
         Game g = game(e.getEntity().getWorld());
         if (g != null && !(e.getEntity() instanceof Player)) {
+            Guard gd = g.guard(e.getEntity());
+            if (gd != null) {
+                e.getDrops().clear();
+                e.setDroppedExp(0);
+                gd.died(null);
+                return;
+            }
             Bot bot = g.bot(e.getEntity());
             if (bot != null) {
                 e.getDrops().clear();
@@ -622,7 +665,7 @@ public final class GameListener implements Listener {
             e.setCancelled(true);
             return;
         }
-        String level = plugin.levels().chatTag(p);
+        String level = plugin.levels().chatPrefix(p);
         String prefix;
         java.util.Set<UUID> audience = new java.util.HashSet<>();
         if (g.state == Game.State.RUNNING && spectator) {
@@ -704,5 +747,30 @@ public final class GameListener implements Listener {
         var r = e.getSpawnReason();
         if (r == org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason.EGG || r == org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason.NATURAL)
             e.setCancelled(true);
+    }
+
+    // ── Ping-Rad (Taste F) & Turm-Schneebälle ────────────────────────
+
+    @EventHandler
+    public void onSwap(org.bukkit.event.player.PlayerSwapHandItemsEvent e) {
+        Player p = e.getPlayer();
+        Game g = game(p);
+        if (g == null || !plugin.getConfig().getBoolean("ping-wheel.enabled", true)) return;
+        e.setCancelled(true);
+        if (running(g, p)) Menus.pingWheel(g, p);
+    }
+
+    @EventHandler
+    public void onSnowball(org.bukkit.event.entity.ProjectileHitEvent e) {
+        if (!(e.getEntity() instanceof org.bukkit.entity.Snowball sb) || Guard.KEY == null) return;
+        String team = sb.getPersistentDataContainer().get(Guard.KEY, org.bukkit.persistence.PersistentDataType.STRING);
+        if (team == null || !(e.getHitEntity() instanceof Player p)) return;
+        Game g = game(p);
+        if (g == null || !running(g, p)) return;
+        TeamState t = g.team(p);
+        if (t == null || t.color.name().equals(team)) return;
+        p.damage(plugin.getConfig().getDouble("guards.turret-damage", 1.5));
+        p.addPotionEffect(new org.bukkit.potion.PotionEffect(org.bukkit.potion.PotionEffectType.SLOWNESS, 40, 0, false, true, true));
+        p.setVelocity(p.getVelocity().add(sb.getVelocity().normalize().multiply(0.25).setY(0.15)));
     }
 }

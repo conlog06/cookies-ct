@@ -51,6 +51,33 @@ public final class CookiesCommand implements BasicCommand {
             }
             case "ranked", "saison", "season", "rang" -> { if (s instanceof Player p) de.crafterteam.cookies.game.Menus.ranked(plugin, p); }
             case "quests", "quest", "aufgaben" -> { if (s instanceof Player p) de.crafterteam.cookies.game.Menus.quests(plugin, p); }
+            case "battlepass", "bp", "pass" -> { if (s instanceof Player p) de.crafterteam.cookies.game.Menus.battlepass(plugin, p, plugin.battlepass().tier(p) / 7); }
+            case "titel", "title", "titles" -> { if (s instanceof Player p) de.crafterteam.cookies.game.Menus.titles(plugin, p); }
+            case "prestige" -> { if (s instanceof Player p) de.crafterteam.cookies.game.Menus.prestige(plugin, p); }
+            case "runden", "lobbys", "lobbies" -> { if (s instanceof Player p) de.crafterteam.cookies.game.Menus.lobbies(plugin, p); }
+            case "klasse", "class" -> {
+                if (!(s instanceof Player p)) return;
+                Game g = plugin.games().get(p);
+                if (g == null || (g.state() != Game.State.WAITING && g.state() != Game.State.COUNTDOWN)) Msg.send(p, "<bad>Klassen wählst du in der Wartelobby.");
+                else de.crafterteam.cookies.game.Menus.classes(g, p);
+            }
+            case "bewerten", "rate" -> {
+                if (!(s instanceof Player p)) return;
+                int stars;
+                try {
+                    stars = Integer.parseInt(args.length > 1 ? args[1] : "0");
+                } catch (NumberFormatException ex) {
+                    stars = 0;
+                }
+                if (stars < 1 || stars > 5) {
+                    Msg.send(p, "<bad>/cookies bewerten <1-5>");
+                    return;
+                }
+                String map = plugin.ratings().rate(p.getUniqueId(), stars);
+                if (map == null) Msg.send(p, "<bad>Bewerten geht nur kurz nach einer Runde.");
+                else Msg.send(p, "<ok>Danke! <txt>" + Msg.esc(map) + " <mut>→ " + "<acc>" + "★".repeat(stars) + " <dim>(Ø "
+                        + String.format(Locale.ROOT, "%.1f", plugin.ratings().average(map)) + ")");
+            }
             case "tutorial" -> { if (s instanceof Player p) plugin.games().tutorial(p); }
             case "clans", "clan", "clankrieg" -> { if (s instanceof Player p) de.crafterteam.cookies.game.Menus.clans(plugin, p); }
             case "duell", "duel" -> {
@@ -252,7 +279,8 @@ public final class CookiesCommand implements BasicCommand {
         Msg.send(s, "<logo> <dim>| <mut>Befehle");
         String[][] l = {{"join", "Runde beitreten"}, {"leave", "Runde verlassen"}, {"zuschauen", "laufender Runde zuschauen"},
                 {"stats [spieler]", "Statistiken"}, {"ranked", "Rang & Saison"}, {"quests", "Tages- & Wochenquests"}, {"duell [spieler]", "Keks-Duell 1 gegen 1"},
-                {"tutorial", "Geführte Proberunde"}, {"clans", "Clan-Kriege"}, {"melden [spieler]", "Spieler melden (mit Replay)"}, {"musik", "Lobby-Musik an/aus"},
+                {"tutorial", "Geführte Proberunde"}, {"battlepass", "Saison-Belohnungen"}, {"titel", "Titel tragen"}, {"prestige", "Prestige ab Level 50"},
+                {"runden", "Lobby wählen"}, {"klasse", "Klasse wählen"}, {"clans", "Clan-Kriege"}, {"melden [spieler]", "Spieler melden (mit Replay)"}, {"musik", "Lobby-Musik an/aus"},
                 {"kosmetik", "Kosmetik-Shop"}, {"vote", "Map-Abstimmung"}, {"top [wins|kills|cookies|blocks]", "Bestenliste"}, {"start", "Runde sofort starten (VIP)"}};
         for (String[] e : l) s.sendMessage(Msg.mm("  <acc>/cookies " + e[0] + " <dim>– <mut>" + e[1]));
         if (s.hasPermission("cookies.admin")) s.sendMessage(Msg.mm("  <acc>/cookies bots <an|aus> <dim>– <mut>Bots serverweit an/aus"));
@@ -291,7 +319,7 @@ public final class CookiesCommand implements BasicCommand {
         if (args.length <= 1) {
             String pre = args.length == 0 ? "" : args[0].toLowerCase(Locale.ROOT);
             for (String c : List.of("join", "leave", "zuschauen", "stats", "top", "start", "kosmetik", "ranked", "vote", "quests", "duell", "tutorial",
-                    "clans", "melden", "musik", "replay", "holo", "editor", "bots", "forcemap", "pause", "setteam", "debug", "setlobby", "reload"))
+                    "clans", "melden", "musik", "replay", "holo", "editor", "bots", "battlepass", "titel", "prestige", "runden", "klasse", "bewerten", "forcemap", "pause", "setteam", "debug", "setlobby", "reload"))
                 if (c.startsWith(pre)) out.add(c);
         } else if (args.length == 2 && args[0].equalsIgnoreCase("top")) {
             for (String k : Stats.KEYS) if (k.startsWith(args[1].toLowerCase(Locale.ROOT))) out.add(k);

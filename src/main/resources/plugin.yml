@@ -23,6 +23,15 @@ permissions:
   cookies.report.notify:
     description: Meldungen im Chat sehen
     default: op
+  cookies.battlepass.premium:
+    description: Premium-Pfad im Battlepass
+    default: false
+  cookies.title.all:
+    description: Alle Titel freigeschaltet
+    default: false
+  cookies.anticheat.bypass:
+    description: Keine Anti-Cheat-Prüfung
+    default: false
   cookies.report.bypass:
     description: Kein Melde-Cooldown
     default: op

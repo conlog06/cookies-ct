@@ -33,12 +33,23 @@ public enum Cosmetic {
     WIN_FIREWORK(Category.WIN, "Großes Feuerwerk", Material.FIREWORK_ROCKET, 500),
     WIN_COOKIERAIN(Category.WIN, "Keksregen", Material.COOKIE, 700),
     WIN_LIGHTNING(Category.WIN, "Gewitter", Material.TRIDENT, 900),
-    WIN_DRAGON(Category.WIN, "Drachenatem", Material.DRAGON_BREATH, 1200);
+    WIN_DRAGON(Category.WIN, "Drachenatem", Material.DRAGON_BREATH, 1200),
+    // Neu (immer hinten anhängen – die Reihenfolge ist in den Statistiken gespeichert!)
+    TRAIL_STARS(Category.TRAIL, "Sternenstaub", Material.NETHER_STAR, -1),        // Battlepass
+    KILL_FIREWORK(Category.KILL, "Feuerwerks-Kill", Material.FIREWORK_STAR, -1), // Battlepass Premium
+    WIN_TOTEM(Category.WIN, "Totem-Tanz", Material.TOTEM_OF_UNDYING, -1),        // Battlepass Premium
+    PET_CAT(Category.PET, "Keks-Katze", Material.STRING, 800),
+    PET_RABBIT(Category.PET, "Hoppel-Keks", Material.CARROT, 600),
+    PET_CHICKEN(Category.PET, "Küken", Material.EGG, 500),
+    PET_AXOLOTL(Category.PET, "Axolotl", Material.AXOLOTL_BUCKET, -1),            // Battlepass
+    PET_BEE(Category.PET, "Honigbiene", Material.HONEYCOMB, -1),                 // Battlepass Premium
+    PET_FOX(Category.PET, "Keks-Fuchs", Material.SWEET_BERRIES, -1);             // Battlepass Premium
 
     public enum Category {
         KILL("Kill-Effekte", "cos_kill", Material.DIAMOND_SWORD),
         TRAIL("Spuren", "cos_trail", Material.LEATHER_BOOTS),
-        WIN("Siegestänze", "cos_win", Material.FIREWORK_ROCKET);
+        WIN("Siegestänze", "cos_win", Material.FIREWORK_ROCKET),
+        PET("Haustiere", "cos_pet", Material.LEAD);
 
         public final String name, key;
         public final Material icon;
@@ -108,6 +119,13 @@ public enum Cosmetic {
                 w.spawnParticle(Particle.NOTE, l, 15, 0.7, 0.6, 0.7, 1);
                 w.playSound(l, Sound.BLOCK_NOTE_BLOCK_CHIME, 1f, 0.6f);
             }
+            case KILL_FIREWORK -> w.spawn(l, Firework.class, fw -> {
+                var meta = fw.getFireworkMeta();
+                meta.addEffect(FireworkEffect.builder().with(FireworkEffect.Type.BURST).withColor(Color.fromRGB(0xE0A458), Color.WHITE).build());
+                meta.setPower(0);
+                fw.setFireworkMeta(meta);
+                fw.detonate();
+            });
             case KILL_SOUL -> {
                 w.spawnParticle(Particle.SOUL_FIRE_FLAME, l, 40, 0.3, 0.6, 0.3, 0.05);
                 w.playSound(l, Sound.PARTICLE_SOUL_ESCAPE, 1.5f, 1f);
@@ -128,6 +146,7 @@ public enum Cosmetic {
             case TRAIL_GLITTER -> w.spawnParticle(Particle.WAX_ON, l, 2, 0.2, 0.1, 0.2, 0);
             case TRAIL_SNOW -> w.spawnParticle(Particle.SNOWFLAKE, l, 2, 0.2, 0.1, 0.2, 0);
             case TRAIL_HEARTS -> w.spawnParticle(Particle.HEART, l.add(0, 0.3, 0), 1, 0.2, 0.1, 0.2, 0);
+            case TRAIL_STARS -> w.spawnParticle(Particle.END_ROD, l.add(0, 0.2, 0), 1, 0.15, 0.05, 0.15, 0.005);
             default -> {
             }
         }
@@ -151,6 +170,10 @@ public enum Cosmetic {
                     case WIN_COOKIERAIN -> w.spawnParticle(Particle.ITEM, l.clone().add(0, 5, 0), 60, 3, 0.5, 3, 0.05, new ItemStack(Material.COOKIE));
                     case WIN_LIGHTNING -> w.strikeLightningEffect(l.clone().add(Math.random() * 8 - 4, 0, Math.random() * 8 - 4));
                     case WIN_DRAGON -> w.spawnParticle(Particle.REVERSE_PORTAL, l.clone().add(0, 1, 0), 120, 1.5, 1, 1.5, 0.05);
+                    case WIN_TOTEM -> {
+                        w.spawnParticle(Particle.TOTEM_OF_UNDYING, l.clone().add(0, 1, 0), 80, 0.6, 1, 0.6, 0.4);
+                        w.playSound(l, Sound.ITEM_TOTEM_USE, 0.6f, 1.3f);
+                    }
                     default -> {
                     }
                 }

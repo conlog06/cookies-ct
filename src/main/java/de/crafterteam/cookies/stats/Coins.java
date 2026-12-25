@@ -53,6 +53,6 @@ public final class Coins {
     /** Coins fürs Spielen – nicht doppelt, wenn das LobbySystem (API) schon ins selbe Guthaben bucht. */
     public void earn(Player p, long amount) {
         if (shared() && plugin.lobbyBridge().coinsActive()) return;
-        give(p, amount);
+        give(p, Math.round(amount * de.crafterteam.cookies.util.Weekend.coins(plugin.getConfig())));
     }
 }

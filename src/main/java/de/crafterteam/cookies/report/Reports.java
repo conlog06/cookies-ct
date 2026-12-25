@@ -96,6 +96,87 @@ public final class Reports {
             }
         }
         if (tick % 600 == 0) tracks.keySet().removeIf(id -> Bukkit.getPlayer(id) == null);
+        if (tick % 50 == 0 && plugin.getConfig().getBoolean("anticheat.enabled", true)) scan();
+    }
+
+    // ── Anti-Cheat light ─────────────────────────────────────────────
+
+    private final Map<UUID, Double> suspicion = new HashMap<>();
+    private final Map<UUID, Long> autoReported = new HashMap<>();
+
+    /** Alle 5 s: letzte 10 s jedes Spielers prüfen; Verdacht sammelt sich an und verfällt langsam. */
+    private void scan() {
+        double threshold = plugin.getConfig().getDouble("anticheat.threshold", 3);
+        long cooldownMs = plugin.getConfig().getLong("anticheat.cooldown-minutes", 5) * 60_000L;
+        for (Map.Entry<UUID, Track> en : tracks.entrySet()) {
+            Player p = Bukkit.getPlayer(en.getKey());
+            if (p == null || p.hasPermission("cookies.anticheat.bypass") || p.getGameMode() != GameMode.SURVIVAL) continue;
+            Track t = en.getValue();
+            List<Frame> frames = new ArrayList<>();
+            for (Frame f : t.frames) if (f.tick() >= tick - 100) frames.add(f);
+            List<Event> events = new ArrayList<>();
+            for (Event e : t.events) if (e.tick() >= tick - 100) events.add(e);
+            List<String> flags = flags(frames, events);
+            double score = suspicion.getOrDefault(en.getKey(), 0.0) * 0.8 + flags.size();
+            suspicion.put(en.getKey(), score);
+            if (score < threshold || flags.isEmpty()) continue;
+            Long last = autoReported.get(en.getKey());
+            if (last != null && System.currentTimeMillis() - last < cooldownMs) continue;
+            autoReported.put(en.getKey(), System.currentTimeMillis());
+            suspicion.put(en.getKey(), 0.0);
+            autoReport(p, t, flags);
+        }
+    }
+
+    /** Nur die Auffälligkeiten (für die Hintergrund-Prüfung, bewusst großzügige Grenzen). */
+    static List<String> flags(List<Frame> frames, List<Event> events) {
+        List<String> out = new ArrayList<>();
+        if (frames.size() < 20) return out;
+        int far = 0;
+        double maxReach = 0;
+        Map<Integer, Integer> perSecond = new HashMap<>();
+        int maxCps = 0;
+        for (Event e : events) {
+            if (e.type() != 0) continue;
+            if (e.dist() > 3.9) far++;
+            maxReach = Math.max(maxReach, e.dist());
+            maxCps = Math.max(maxCps, perSecond.merge(e.tick() / 10, 1, Integer::sum));
+        }
+        if (far >= 3) out.add("Reichweite " + String.format(Locale.ROOT, "%.2f", maxReach) + " (" + far + "× über 3,9)");
+        if (maxCps >= 17) out.add(maxCps + " Treffer in 1 s");
+        // Tempo über 0,5 s gemittelt (Rückstoß-Spitzen zählen so kaum)
+        double maxAvg = 0;
+        for (int i = 5; i < frames.size(); i++) {
+            Frame a = frames.get(i - 5), b = frames.get(i);
+            if (b.tick() - a.tick() > 11) continue;
+            double dx = b.x() - a.x(), dz = b.z() - a.z();
+            maxAvg = Math.max(maxAvg, Math.sqrt(dx * dx + dz * dz) * 2);
+        }
+        if (maxAvg > 12) out.add("Tempo " + String.format(Locale.ROOT, "%.1f", maxAvg) + " Blöcke/s");
+        int air = 0, maxAir = 0;
+        Frame prev = null;
+        for (Frame f : frames) {
+            if (prev != null && f.tick() - prev.tick() <= 2 && (f.flags() & 1) == 0 && f.y() >= prev.y() - 0.03) maxAir = Math.max(maxAir, ++air);
+            else air = 0;
+            prev = f;
+        }
+        if (maxAir > 25) out.add("schwebt " + String.format(Locale.ROOT, "%.1f", maxAir / 10.0) + " s");
+        return out;
+    }
+
+    private void autoReport(Player target, Track t, List<String> flags) {
+        String id = Long.toString(System.currentTimeMillis() / 1000 % 60_466_176L, 36);
+        List<Frame> frames = new ArrayList<>(t.frames);
+        List<Event> events = new ArrayList<>(t.events);
+        List<String> analysis = analyze(frames, events);
+        String world = t.world;
+        Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> save(id, "Auto-Erkennung", target, "Verdacht", world, frames, events, analysis));
+        String line = "<bad><bold>⚠ Verdacht</bold> <txt>" + Msg.esc(target.getName()) + " <mut>(" + Msg.esc(String.join(", ", flags)) + ") "
+                + "<click:run_command:'/cookies replay " + id + "'><hover:show_text:'Replay ansehen'><acc>[Replay " + id + "]</hover></click>";
+        for (Player s : Bukkit.getOnlinePlayers()) if (s.hasPermission("cookies.report.notify")) Msg.send(s, line);
+        plugin.getLogger().info("Anti-Cheat-Verdacht: " + target.getName() + " – " + String.join(", ", flags) + " (Replay " + id + ")");
+        de.crafterteam.cookies.util.Discord.send(plugin, "anticheat", "⚠ Verdacht: " + target.getName(), String.join("\n", flags), 0xFF5E5B,
+                List.of(new de.crafterteam.cookies.util.Discord.Field("Replay", "/cookies replay " + id, true)));
     }
 
     /** Aus dem Listener: Treffer (Spieler → Spieler/Bot). */
@@ -161,6 +242,11 @@ public final class Reports {
         // Teammitglieder auf diesem Server informieren
         String line = "<bad><bold>Report</bold> <txt>" + Msg.esc(target.getName()) + " <mut>(" + Msg.esc(reason) + ") von <txt>" + Msg.esc(reporter.getName())
                 + (frames.isEmpty() ? "" : " <click:run_command:'/cookies replay " + id + "'><hover:show_text:'Replay ansehen'><acc>[Replay " + id + "]</hover></click>");
+        List<String> plainAnalysis = new ArrayList<>();
+        for (String a : analysis) plainAnalysis.add(de.crafterteam.cookies.util.Discord.plain(a));
+        de.crafterteam.cookies.util.Discord.send(plugin, "reports", "🚩 Report: " + target.getName(), "Grund: " + reason + "\nVon: " + reporter.getName(),
+                0xD97B4A, List.of(new de.crafterteam.cookies.util.Discord.Field("Auswertung", String.join("\n", plainAnalysis), false),
+                        new de.crafterteam.cookies.util.Discord.Field("Replay", frames.isEmpty() ? "–" : "/cookies replay " + id, true)));
         for (Player s : Bukkit.getOnlinePlayers()) {
             if (!s.hasPermission("cookies.report.notify")) continue;
             Msg.send(s, line);
