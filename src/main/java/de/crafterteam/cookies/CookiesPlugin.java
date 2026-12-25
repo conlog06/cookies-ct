@@ -43,6 +43,8 @@ public final class CookiesPlugin extends JavaPlugin implements Listener {
     @Override
     public void onEnable() {
         saveDefaultConfig();
+        // gemeinsamer Server: MySQL-Zugangsdaten aus der Turnier-Config übernehmen (stehen dann nur an einer Stelle)
+        if (de.crafterteam.cookies.util.TurnierHook.mysql(getConfig(), "lobbysystem.mysql")) getConfig().set("lobbysystem.mysql.enabled", true);
         getConfig().options().copyDefaults(true);
         saveConfig();
         de.crafterteam.cookies.game.ItemsAccess.init(this);
