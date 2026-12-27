@@ -119,7 +119,11 @@ final class Bot {
     void tick(int ticks) {
         if (g.state != Game.State.RUNNING) return;
         if (!alive()) {
-            if (respawnTicks > 0 && --respawnTicks == 0) spawn();
+            if (body != null) {   // Körper ohne Tod verschwunden (z. B. durch ein anderes Plugin) → neu einsteigen
+                remove();
+                respawnTicks = 60;
+            }
+            if (--respawnTicks <= 0) spawn();
             return;
         }
         Location here = body.getLocation();
@@ -364,27 +368,30 @@ final class Bot {
         double[] angles = new double[base.length + 1];
         angles[0] = detour;
         System.arraycopy(base, 0, angles, 1, base.length);
-        for (double a : angles) {
+        for (int i = 0; i < angles.length; i++) {
+            double a = angles[i];
             Vector d = rotate(dir, Math.toRadians(a)).multiply(len);
             double nx = here.getX() + d.getX(), nz = here.getZ() + d.getZ();
             double ny = ground(nx, nz);
-            if (ny - here.getY() > 1.1 && stuck < 30) continue;   // zu hoch
+            if (ny - here.getY() > 1.1 && stuck < 80) continue;      // zu hoch (erst nach 4 s Umweg klettern)
             if (ny < MapGenerator.Y - 12) continue;                  // Abgrund
             Location next = new Location(g.world, nx, ny, nz);
             next.setDirection(d.clone().setY(0));
             body.teleport(next);
             if (a == 0) {
                 stuck = 0;
-                if (--detourTicks <= 0) detour = 0;
+                detour = 0;
             } else {
                 stuck++;
-                detour = a;          // Umweg ein paar Schritte beibehalten (kein Zickzack)
-                detourTicks = 12;
+                if (i > 0) {             // neuer Umweg: ein paar Schritte beibehalten (kein Zickzack) …
+                    detour = a;
+                    detourTicks = 12;
+                } else if (--detourTicks <= 0) detour = 0;   // … dann wieder den direkten Weg versuchen
             }
             return;
         }
-        stuck++;
-        if (stuck > 60) {   // festgefahren → neues Ziel
+        detour = 0;
+        if (++stuck > 100) {   // festgefahren → neues Ziel
             target = null;
             stuck = 0;
         }

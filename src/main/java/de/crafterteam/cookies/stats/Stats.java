@@ -27,8 +27,9 @@ public final class Stats {
 
     private final CookiesPlugin plugin;
     private final File file;
-    private final Map<UUID, Entry> entries = new HashMap<>();
-    private boolean dirty;
+    private final Map<UUID, Entry> entries = new java.util.concurrent.ConcurrentHashMap<>();   // Chat & Webseite lesen asynchron
+    private volatile boolean dirty;
+    private long saveSeq, writtenSeq;
 
     public Stats(CookiesPlugin plugin) {
         this.plugin = plugin;
@@ -38,12 +39,24 @@ public final class Stats {
     public void load() {
         entries.clear();
         if (!file.exists()) return;
-        YamlConfiguration y = YamlConfiguration.loadConfiguration(file);
+        YamlConfiguration y = new YamlConfiguration();
+        try {
+            y.load(file);
+        } catch (IOException | org.bukkit.configuration.InvalidConfigurationException ex) {
+            // beschädigte Datei sichern, statt sie beim nächsten Speichern zu überschreiben
+            File copy = new File(file.getParentFile(), "stats-defekt-" + System.currentTimeMillis() + ".yml");
+            try {
+                java.nio.file.Files.copy(file.toPath(), copy.toPath());
+            } catch (IOException ignored) {
+            }
+            plugin.getLogger().severe("stats.yml ist beschädigt – Kopie liegt in " + copy.getName() + ": " + ex.getMessage());
+            return;
+        }
         for (String k : y.getKeys(false)) {
             ConfigurationSection s = y.getConfigurationSection(k);
             if (s == null) continue;
             try {
-                Map<String, Integer> v = new HashMap<>();
+                Map<String, Integer> v = new java.util.concurrent.ConcurrentHashMap<>();
                 for (String key : s.getKeys(false)) if (!key.equals("name") && s.isInt(key)) v.put(key, s.getInt(key));
                 entries.put(UUID.fromString(k), new Entry(UUID.fromString(k), s.getString("name", "?"), v));
             } catch (IllegalArgumentException ignored) {
@@ -52,7 +65,7 @@ public final class Stats {
     }
 
     public void add(UUID id, String name, String key, int amount) {
-        Entry e = entries.computeIfAbsent(id, i -> new Entry(i, name, new HashMap<>()));
+        Entry e = entries.computeIfAbsent(id, i -> new Entry(i, name, new java.util.concurrent.ConcurrentHashMap<>()));
         Entry fixed = e.name().equals(name) ? e : new Entry(id, name, e.values());
         fixed.values().merge(key, amount, Integer::sum);
         entries.put(id, fixed);
@@ -62,7 +75,7 @@ public final class Stats {
 
     /** Wert direkt setzen (Elo, Saison, Auswahl). */
     public void set(UUID id, String name, String key, int value) {
-        Entry e = entries.computeIfAbsent(id, i -> new Entry(i, name, new HashMap<>()));
+        Entry e = entries.computeIfAbsent(id, i -> new Entry(i, name, new java.util.concurrent.ConcurrentHashMap<>()));
         e.values().put(key, value);
         dirty = true;
     }
@@ -85,25 +98,34 @@ public final class Stats {
         return l.subList(0, Math.min(n, l.size()));
     }
 
+    /** Kopie auf dem Hauptthread, YAML & Schreiben im Hintergrund (beim Herunterfahren direkt). */
     public void save() {
-        if (!dirty) return;
+        boolean running = plugin.isEnabled();
+        if (!dirty && running) return;
+        dirty = false;
+        List<Entry> snap = snapshot();
+        long seq = ++saveSeq;
+        if (running) org.bukkit.Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> write(snap, seq));
+        else write(snap, seq);
+    }
+
+    private synchronized void write(List<Entry> snap, long seq) {
+        if (seq <= writtenSeq) return;   // ein neuerer Stand ist schon gespeichert
         YamlConfiguration y = new YamlConfiguration();
-        for (Entry e : entries.values()) {
+        for (Entry e : snap) {
             ConfigurationSection s = y.createSection(e.id().toString());
             s.set("name", e.name());
             for (Map.Entry<String, Integer> v : e.values().entrySet()) s.set(v.getKey(), v.getValue());
         }
-        String data = y.saveToString();
-        dirty = false;
-        Runnable write = () -> {
-            try {
-                java.nio.file.Files.createDirectories(file.toPath().getParent());
-                java.nio.file.Files.writeString(file.toPath(), data);
-            } catch (IOException ex) {
-                plugin.getLogger().warning("stats.yml konnte nicht gespeichert werden: " + ex.getMessage());
-            }
-        };
-        if (plugin.isEnabled()) org.bukkit.Bukkit.getScheduler().runTaskAsynchronously(plugin, write);
-        else write.run();
+        java.nio.file.Path target = file.toPath(), tmp = target.resolveSibling("stats.yml.tmp");
+        try {
+            java.nio.file.Files.createDirectories(target.getParent());
+            java.nio.file.Files.writeString(tmp, y.saveToString());
+            java.nio.file.Files.move(tmp, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);   // nie eine halbe Datei
+            writtenSeq = seq;
+        } catch (IOException ex) {
+            dirty = true;
+            plugin.getLogger().warning("stats.yml konnte nicht gespeichert werden: " + ex.getMessage());
+        }
     }
 }

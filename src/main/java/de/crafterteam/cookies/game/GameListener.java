@@ -88,6 +88,8 @@ public final class GameListener implements Listener {
         if (e.getSlotType() == InventoryType.SlotType.ARMOR || "menu".equals(Items.id(e.getCurrentItem())) || "menu".equals(Items.id(e.getCursor()))) {
             e.setCancelled(true);
         }
+        // Zahlentasten dürfen den Netherstern auch nicht verschieben
+        if (e.getHotbarButton() >= 0 && "menu".equals(Items.id(p.getInventory().getItem(e.getHotbarButton())))) e.setCancelled(true);
     }
 
     @EventHandler
@@ -128,7 +130,9 @@ public final class GameListener implements Listener {
 
     @EventHandler
     public void onWeather(WeatherChangeEvent e) {
-        if (e.toWeatherState() && e.getWorld().getName().startsWith(Game.WORLD_PREFIX)) e.setCancelled(true);
+        if (!e.toWeatherState() || !e.getWorld().getName().startsWith(Game.WORLD_PREFIX)) return;
+        Game g = game(e.getWorld());
+        if (g == null || !g.features.thunder) e.setCancelled(true);   // nur das Gewitter-Event darf es regnen lassen
     }
 
     @EventHandler
@@ -557,7 +561,7 @@ public final class GameListener implements Listener {
             e.setDropItems(false);
             b.getWorld().dropItemNaturally(b.getLocation().add(0.5, 0.5, 0.5), new ItemStack(Items.COOKIE, 1));
             cubeOwner.filled = Math.max(0, cubeOwner.filled - 1);
-            int cellIndex = cubeOwner.base.cubeCells.indexOf(null);
+            int cellIndex = -1;
             for (int i = 0; i < cubeOwner.base.cubeCells.size(); i++) {
                 int[] c = cubeOwner.base.cubeCells.get(i);
                 if (c[0] == b.getX() && c[1] == b.getY() && c[2] == b.getZ()) cellIndex = i;
@@ -693,7 +697,7 @@ public final class GameListener implements Listener {
         p.playSound(p.getLocation(), Sound.ENTITY_EGG_THROW, 1f, 1f);
         int[] placedCount = {0};
         org.bukkit.Bukkit.getScheduler().runTaskTimer(plugin, task -> {
-            if (!egg.isValid() || placedCount[0] >= 32 || g.state != Game.State.RUNNING) {
+            if (!egg.isValid() || placedCount[0] >= 32 || g.state != Game.State.RUNNING || !p.isOnline() || !p.getWorld().equals(egg.getWorld())) {
                 egg.remove();
                 task.cancel();
                 return;
@@ -736,6 +740,7 @@ public final class GameListener implements Listener {
         p.setFallDistance(0f);
         p.playSound(p.getLocation(), Sound.BLOCK_SLIME_BLOCK_PLACE, 1f, 1f);
         org.bukkit.Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            if (g.destroyed) return;   // Welt ist schon weg
             for (Block b : placed) if (b.getType() == Material.SLIME_BLOCK) b.setType(Material.AIR, false);
         }, 200L);
         return true;

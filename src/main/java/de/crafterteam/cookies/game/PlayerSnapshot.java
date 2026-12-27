@@ -74,6 +74,7 @@ public record PlayerSnapshot(ItemStack[] contents, Location location, GameMode m
         p.setAllowFlight(false);
         p.setFlying(false);
         p.setGlowing(false);
+        p.setFlySpeed(0.1f);
         setAttackSpeed(p, 4.0);
     }
 

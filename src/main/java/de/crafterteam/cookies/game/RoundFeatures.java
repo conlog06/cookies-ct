@@ -59,7 +59,7 @@ final class RoundFeatures {
     boolean goldRush;
     int spawnerBoost = 1;   // Keks-Quellen schneller (Event Goldrausch)
     private Event active;
-    private boolean thunder;
+    boolean thunder;
     // Keks-Kiste
     private org.bukkit.block.Block supply;
     private int supplyLeft;
@@ -177,12 +177,8 @@ final class RoundFeatures {
 
     /** Meteor: zeigt 10 s vorher die Einschlagstelle, dann regnet es Kekse & Keksblöcke. */
     private void meteor() {
-        int dist = MapGenerator.dist(g.variant.teams());
-        double a = ThreadLocalRandom.current().nextDouble() * Math.PI * 2;
-        double rad = dist * (0.35 + ThreadLocalRandom.current().nextDouble() * 0.35);
-        int x = (int) Math.round(Math.cos(a) * rad), z = (int) Math.round(Math.sin(a) * rad);
-        Block top = g.world.getHighestBlockAt(x, z);
-        Location target = top.getLocation().add(0.5, 1, 0.5);
+        Location target = randomSpot().add(0.5, 0, 0.5);   // passt auch auf eigenen Maps
+        int x = target.getBlockX(), z = target.getBlockZ();
         g.broadcast("<pri>☄ Einschlag in 10 s bei <txt>X " + x + " Z " + z + " <mut>(roter Lichtstrahl)");
         for (int i = 0; i < 10; i++) {
             int step = i;
@@ -243,7 +239,11 @@ final class RoundFeatures {
                 org.bukkit.inventory.Inventory inv = chest.getBlockInventory();
                 int cookies = cfg().getInt("events.supply-cookies", 48);
                 ThreadLocalRandom r = ThreadLocalRandom.current();
-                for (int left = cookies; left > 0; left -= 16) inv.setItem(r.nextInt(27), new ItemStack(Items.COOKIE, Math.min(16, left)));
+                List<Integer> slots = new ArrayList<>();
+                for (int i = 0; i < 27; i++) slots.add(i);
+                java.util.Collections.shuffle(slots, r);   // jeder Stapel in einen eigenen Slot
+                int per = Math.min(64, Math.max(16, (cookies + 19) / 20));
+                for (int left = cookies, n = 0; left > 0 && n < 24; left -= per, n++) inv.setItem(slots.get(n), new ItemStack(Items.COOKIE, Math.min(per, left)));
                 inv.addItem(Items.cookieBlock(4), new ItemStack(org.bukkit.Material.GOLDEN_APPLE, 2), new ItemStack(org.bukkit.Material.ENDER_PEARL, 1));
             }
             supply = b;
@@ -289,7 +289,7 @@ final class RoundFeatures {
         m.disabledUntil = g.secondsPlayed() + cfg().getInt("events.lightning-seconds", 20);
         m.updateLabel();
         for (TeamState t : g.teams.values())
-            if (t.machines.contains(m)) g.teamMessage(t, "<info>⚡ Ein Blitz hat eure " + m.type.displayName() + " getroffen – 20 s Pause!");
+            if (t.machines.contains(m)) g.teamMessage(t, "<info>⚡ Ein Blitz hat eure " + m.type.displayName() + " getroffen – " + cfg().getInt("events.lightning-seconds", 20) + " s Pause!");
     }
 
     // ── Krümelmonster ────────────────────────────────────────────────
@@ -547,7 +547,7 @@ final class RoundFeatures {
     private void tickBounty() {
         List<TeamState> active = new ArrayList<>(g.teams.values().stream().filter(t -> !t.members.isEmpty()).toList());
         if (active.size() < 2) return;
-        active.sort(Comparator.comparingInt((TeamState t) -> -t.filled));
+        active.sort(Comparator.comparingInt((TeamState t) -> -g.score(t)));
         TeamState lead = active.getFirst(), second = active.get(1);
         boolean bounty = cfg().getBoolean("bounty.enabled", true) && lead.percent() >= cfg().getInt("bounty.min-percent", 40)
                 && lead.percent() - second.percent() >= cfg().getInt("bounty.lead", 15);

@@ -43,8 +43,7 @@ public final class CookiesPlugin extends JavaPlugin implements Listener {
     @Override
     public void onEnable() {
         saveDefaultConfig();
-        // gemeinsamer Server: MySQL-Zugangsdaten aus der Turnier-Config übernehmen (stehen dann nur an einer Stelle)
-        if (de.crafterteam.cookies.util.TurnierHook.mysql(getConfig(), "lobbysystem.mysql")) getConfig().set("lobbysystem.mysql.enabled", true);
+        addNewMaps();
         getConfig().options().copyDefaults(true);
         saveConfig();
         de.crafterteam.cookies.game.ItemsAccess.init(this);
@@ -58,7 +57,13 @@ public final class CookiesPlugin extends JavaPlugin implements Listener {
         battlepass = new de.crafterteam.cookies.stats.Battlepass(this);
         ratings = new de.crafterteam.cookies.stats.MapRatings(this);
         de.crafterteam.cookies.util.Sfx.init(this);
+        // gemeinsamer Server: MySQL-Zugangsdaten aus der Turnier-Config übernehmen. Nur im Speicher – nach dem Verbinden
+        // wieder zurück, damit sie nicht beim nächsten saveConfig() in der eigenen config.yml landen
+        java.util.Map<String, Object> own = new java.util.HashMap<>();
+        for (String k : List.of("enabled", "host", "port", "database", "user", "password")) own.put(k, getConfig().get("lobbysystem.mysql." + k));
+        if (de.crafterteam.cookies.util.TurnierHook.mysql(getConfig(), "lobbysystem.mysql")) getConfig().set("lobbysystem.mysql.enabled", true);
         lobbyDb.start();
+        own.forEach((k, v) -> getConfig().set("lobbysystem.mysql." + k, v));
         resourcePack = new de.crafterteam.cookies.net.ResourcePack(this);
         resourcePack.start();
         getServer().getPluginManager().registerEvents(resourcePack, this);
@@ -112,6 +117,25 @@ public final class CookiesPlugin extends JavaPlugin implements Listener {
         // LobbySystem (Modus "game") anbinden, sobald alle Plugins geladen sind
         Bukkit.getScheduler().runTask(this, lobbyBridge::init);
         getLogger().info("Cookies aktiv – " + games.variants().size() + " Map-Varianten.");
+    }
+
+    /** Einmalig: Spielmodi, die in einer älteren config.yml noch fehlen (Rush, Königreich), in die Map-Liste aufnehmen. */
+    private void addNewMaps() {
+        if (getConfig().contains("maps-version", true)) return;
+        org.bukkit.configuration.Configuration defaults = getConfig().getDefaults();
+        if (defaults != null && getConfig().contains("maps", true)) {
+            List<java.util.Map<?, ?>> maps = new java.util.ArrayList<>(getConfig().getMapList("maps"));
+            java.util.Set<String> modes = new java.util.HashSet<>();
+            for (java.util.Map<?, ?> m : maps) modes.add(String.valueOf(m.get("mode")).toLowerCase(Locale.ROOT));
+            int before = maps.size();
+            for (java.util.Map<?, ?> m : defaults.getMapList("maps"))
+                if (m.get("mode") != null && !modes.contains(String.valueOf(m.get("mode")).toLowerCase(Locale.ROOT))) maps.add(m);
+            if (maps.size() > before) {
+                getConfig().set("maps", maps);
+                getLogger().info((maps.size() - before) + " neue Map(s) in die config.yml übernommen.");
+            }
+        }
+        getConfig().set("maps-version", 1);
     }
 
     @Override

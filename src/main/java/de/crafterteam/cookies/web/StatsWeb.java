@@ -6,7 +6,6 @@ import de.crafterteam.cookies.CookiesPlugin;
 import de.crafterteam.cookies.stats.Levels;
 import de.crafterteam.cookies.stats.Ranked;
 import de.crafterteam.cookies.stats.Stats;
-import org.bukkit.Bukkit;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -27,6 +26,8 @@ public final class StatsWeb {
 
     private final CookiesPlugin plugin;
     private HttpServer server;
+    private java.util.concurrent.ExecutorService pool;
+    private long refreshedAt;
     private volatile List<Stats.Entry> snap = List.of();
     private volatile List<de.crafterteam.cookies.net.LobbyDb.ClanStat> clans = List.of();
 
@@ -39,28 +40,39 @@ public final class StatsWeb {
         int port = plugin.getConfig().getInt("web.port", 8167);
         try {
             server = HttpServer.create(new InetSocketAddress(port), 0);
-            server.setExecutor(Executors.newFixedThreadPool(2));
+            pool = Executors.newFixedThreadPool(2, r -> {
+                Thread t = new Thread(r, "Cookies-Web");
+                t.setDaemon(true);
+                return t;
+            });
+            server.setExecutor(pool);
             server.createContext("/", this::handle);
             server.start();
             plugin.getLogger().info("Statistik-Webseite läuft auf Port " + port + ".");
         } catch (IOException e) {
             plugin.getLogger().warning("Statistik-Webseite konnte nicht starten (Port " + port + "): " + e.getMessage());
-            return;
         }
-        Bukkit.getScheduler().runTaskTimer(plugin, () -> {
-            snap = plugin.stats().snapshot();
-            clans = plugin.lobbyDb().clanTop();
-        }, 20L, 600L);
+    }
+
+    /** Daten nur holen, wenn jemand die Seite aufruft (höchstens alle 30 s, im Web-Thread). */
+    private synchronized void refresh() {
+        long now = System.currentTimeMillis();
+        if (now - refreshedAt < 30_000) return;
+        refreshedAt = now;
+        snap = plugin.stats().snapshot();
+        clans = plugin.lobbyDb().clanTop();
     }
 
     public void stop() {
         if (server != null) server.stop(0);
+        if (pool != null) pool.shutdownNow();
     }
 
     // ── HTTP ─────────────────────────────────────────────────────────
 
     private void handle(HttpExchange ex) throws IOException {
         try {
+            refresh();
             String path = URLDecoder.decode(ex.getRequestURI().getPath(), StandardCharsets.UTF_8);
             String q = ex.getRequestURI().getQuery();
             if (path.equals("/") && q != null && q.startsWith("name=")) {

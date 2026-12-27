@@ -101,6 +101,7 @@ public final class Battlepass {
 
     /** Alle erreichten, noch nicht ausgezahlten Stufen auszahlen. */
     public void claim(Player p) {
+        if (!plugin.getConfig().getBoolean("battlepass.enabled", true)) return;
         int tier = tier(p);
         int free = get(p, "bp_free");
         for (int t = free + 1; t <= tier; t++) give(p, free(t), t, false);

@@ -17,10 +17,12 @@ import java.util.concurrent.ThreadLocalRandom;
 public final class GameManager {
 
     private final CookiesPlugin plugin;
-    private final List<Game> games = new ArrayList<>();
-    private final List<Game> lobbies = new ArrayList<>();   // offene Wartelobbys (mehrere parallel)
+    private final List<Game> games = new java.util.concurrent.CopyOnWriteArrayList<>();   // Chat liest asynchron
+    private final List<Game> lobbies = new java.util.concurrent.CopyOnWriteArrayList<>();   // offene Wartelobbys (mehrere parallel)
     private int nextId = 1;
     private String lastVariant;
+    private boolean refillPlanned;
+    private final java.util.Set<String> broken = new java.util.HashSet<>();   // Maps, deren Bau fehlgeschlagen ist
 
     public GameManager(CookiesPlugin plugin) {
         this.plugin = plugin;
@@ -81,6 +83,7 @@ public final class GameManager {
     /** Zufällige Variante – gewichtet nach Map-Bewertung, am Wochenende öfter Rush, nicht doppelt mit offenen Lobbys. */
     private Game.Variant pickVariant() {
         List<Game.Variant> all = variants();
+        if (all.stream().anyMatch(v -> !broken.contains(v.name()))) all.removeIf(v -> broken.contains(v.name()));
         java.util.Set<String> open = new java.util.HashSet<>();
         for (Game g : lobbies) open.add(g.variant.name());
         if (all.size() > open.size() + 1) all.removeIf(v -> open.contains(v.name()) || v.name().equals(lastVariant));
@@ -121,19 +124,68 @@ public final class GameManager {
      */
     public Game lobby() {
         cleanLobbies();
-        while (lobbies.size() < lobbyCount()) newLobby();
+        if (lobbies.isEmpty()) newLobby();
+        if (lobbies.size() < lobbyCount()) refill();
         Game best = null;
         for (Game g : lobbies) {
-            if (g.playerCount() >= g.maxPlayers()) continue;
-            if (best == null || (g.ready && !best.ready) || (g.ready == best.ready && g.playerCount() > best.playerCount())) best = g;
+            if (g.expected() >= g.maxPlayers()) continue;
+            if (best == null || (g.ready && !best.ready) || (g.ready == best.ready && g.expected() > best.expected())) best = g;
         }
         return best != null ? best : newLobby();
+    }
+
+    /** Weitere Wartelobbys nacheinander nachlegen: erst wenn die letzte Map fertig ist (sonst Lag durch mehrere Welten auf einmal). */
+    private void refill() {
+        if (refillPlanned || !plugin.isEnabled()) return;
+        refillPlanned = true;
+        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            refillPlanned = false;
+            cleanLobbies();
+            if (lobbies.size() >= lobbyCount()) return;
+            boolean building = games.stream().anyMatch(g -> !g.ready);
+            if (!building) {
+                try {
+                    newLobby();
+                } catch (RuntimeException ex) {
+                    plugin.getLogger().log(java.util.logging.Level.SEVERE, "Wartelobby konnte nicht erstellt werden", ex);
+                    return;
+                }
+            }
+            if (lobbies.size() < lobbyCount()) refill();
+        }, 60L);
+    }
+
+    /** Runde verwerfen (z. B. abgestimmte Map wird nicht fertig). */
+    void discard(Game g) {
+        games.remove(g);
+        lobbies.remove(g);
+        g.destroy();
+    }
+
+    /** Map-Bau fehlgeschlagen: Runde weg, Map bis zum Neustart nicht mehr ziehen, Wartende woanders unterbringen. */
+    void buildFailed(Game g) {
+        List<java.util.UUID> waiting = new ArrayList<>(g.pending);
+        broken.add(g.variant.name());
+        discard(g);
+        for (java.util.UUID id : waiting) {
+            Player p = Bukkit.getPlayer(id);
+            if (p == null) continue;
+            Msg.send(p, "<bad>Die Map konnte nicht geladen werden.");
+            if (!g.privateGame && variants().stream().anyMatch(v -> !broken.contains(v.name())))
+                Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                    if (p.isOnline() && get(p) == null) join(p);
+                }, 20L);
+        }
     }
 
     /** Bestimmte Lobby betreten (Lobby-Auswahl). */
     public void joinLobby(Player p, Game target) {
         Game cur = get(p);
         if (cur == target || !lobbies.contains(target)) return;
+        if (target.expected() >= target.maxPlayers()) {
+            Msg.send(p, "<bad>Diese Lobby ist schon voll.");
+            return;
+        }
         if (cur != null) {
             if (cur.state == Game.State.RUNNING && !cur.isSpectator(p)) {
                 Msg.send(p, "<bad>Du bist gerade in einer Runde.");
@@ -187,7 +239,7 @@ public final class GameManager {
     public void spectate(Player p) {
         if (get(p) != null) return;
         for (Game g : games) {
-            if (g.state == Game.State.RUNNING) {
+            if (g.state == Game.State.RUNNING && !g.tutorial()) {
                 g.join(p);   // laufende Runde → Zuschauer
                 return;
             }
@@ -232,9 +284,8 @@ public final class GameManager {
         // gemeinsamer Server: keine automatische nächste Runde, zurück in die Turnier-Lobby
         boolean shared = de.crafterteam.cookies.util.TurnierHook.shared();
         boolean auto = plugin.getConfig().getBoolean("auto-join", true) && !shared;
-        Game next = null;
-        if (auto && !players.isEmpty() && plugin.isEnabled()) next = lobby();
         for (Player p : players) {
+            Game next = auto && plugin.isEnabled() ? lobby() : null;   // pro Spieler, damit keine Lobby überläuft
             g.leave(p, next == null || !next.ready);
             if (next != null) next.join(p);
             else if (shared) de.crafterteam.cookies.util.TurnierHook.toLobby(p);
@@ -252,7 +303,7 @@ public final class GameManager {
             });
             return;
         }
-        if (g.state == Game.State.COUNTDOWN) g.state = Game.State.WAITING;
+        g.resetLobby();
     }
 
     // ── Keks-Duell ───────────────────────────────────────────────────

@@ -82,10 +82,10 @@ public final class Game {
     State state = State.WAITING;
     final Map<TeamColor, TeamState> teams = new LinkedHashMap<>();
     final Map<UUID, TeamColor> chosen = new HashMap<>();        // Teamwahl in der Lobby
-    final Map<UUID, TeamColor> playerTeam = new HashMap<>();    // im Spiel
-    final Set<UUID> spectators = new HashSet<>();
+    final Map<UUID, TeamColor> playerTeam = new java.util.concurrent.ConcurrentHashMap<>();    // im Spiel
+    final Set<UUID> spectators = java.util.concurrent.ConcurrentHashMap.newKeySet();
     final Set<UUID> respawning = new HashSet<>();
-    final Map<UUID, PlayerSnapshot> snapshots = new HashMap<>();
+    final Map<UUID, PlayerSnapshot> snapshots = new java.util.concurrent.ConcurrentHashMap<>();   // Chat liest asynchron
     final Map<UUID, int[]> armorTier = new HashMap<>();          // [rüstung, spitzhacke]
     final Map<UUID, Map<Achievement, Integer>> progress = new HashMap<>();
     final Map<UUID, int[]> roundStats = new HashMap<>();         // kills, deaths, cookies, blocks
@@ -100,7 +100,12 @@ public final class Game {
     final Map<UUID, GameClass> classes = new HashMap<>();        // Spezialisten-Klasse
     final List<Guard> guards = new ArrayList<>();               // Türme & Golems
     final Map<UUID, String> botLevelVotes = new HashMap<>();    // Bot-Stärke: leicht/mittel/schwer
-    private final Map<UUID, Long> thiefAlarm = new HashMap<>(); // Dieb-Klasse: verzögerter Alarm
+    private String fixedBotLevel;                               // Bot-Stärke, ab Rundenstart fest
+    private final Map<UUID, Integer> rejoinToken = new HashMap<>();   // welcher Verbindungsabbruch gilt gerade
+    private final Map<UUID, Location> trailAt = new HashMap<>();
+    private long lastErrorLog;
+    private int switchWait;                                     // Sekunden, die auf die abgestimmte Map gewartet wird
+    private String[] boardLines = new String[0];
     final Map<UUID, ItemStack[]> rejoinInv = new HashMap<>();
     final Map<UUID, TeamColor> rejoinTeam = new HashMap<>();
     final Map<UUID, Long> pingCooldown = new HashMap<>();
@@ -181,6 +186,7 @@ public final class Game {
         w.getWorldBorder().setCenter(0.5, 0.5);
         w.getWorldBorder().setSize(border * 2.0);
         w.getWorldBorder().setWarningDistance(4);
+        tune(plugin, w);
         Game g = new Game(plugin, w, v);
         g.tickTask = Bukkit.getScheduler().runTaskTimer(plugin, g::safeTick, 1L, 1L);
         // Alle Chunks der Map asynchron vorladen (keine Lags), dann bauen
@@ -195,7 +201,7 @@ public final class Game {
         java.util.concurrent.CompletableFuture.allOf(fs.toArray(java.util.concurrent.CompletableFuture[]::new))
                 .whenComplete((ok, err) -> Bukkit.getScheduler().runTask(plugin, () -> {
                     if (err != null) plugin.getLogger().log(java.util.logging.Level.WARNING, "Chunks konnten nicht geladen werden", err);
-                    g.finishBuild();
+                    g.build();
                 }));
         return g;
     }
@@ -223,6 +229,7 @@ public final class Game {
         w.getWorldBorder().setCenter(0.5, 0.5);
         w.getWorldBorder().setSize(border * 2.0);
         w.getWorldBorder().setWarningDistance(4);
+        tune(plugin, w);
         Game g = new Game(plugin, w, v);
         g.customMap = cm;
         g.tickTask = Bukkit.getScheduler().runTaskTimer(plugin, g::safeTick, 1L, 1L);
@@ -237,9 +244,30 @@ public final class Game {
         java.util.concurrent.CompletableFuture.allOf(fs.toArray(java.util.concurrent.CompletableFuture[]::new))
                 .whenComplete((ok, err) -> Bukkit.getScheduler().runTask(plugin, () -> {
                     if (g.destroyed) return;
-                    de.crafterteam.cookies.map.Schematic.paste(plugin, w, de.crafterteam.cookies.map.CustomMap.blocks(plugin, cm.name), g::finishBuild);
+                    de.crafterteam.cookies.map.Schematic.paste(plugin, w, de.crafterteam.cookies.map.CustomMap.blocks(plugin, cm.name), g::build);
                 }));
         return g;
+    }
+
+    /** Kleinere Sicht-/Simulationsweite: außerhalb der Map muss nichts generiert oder getickt werden. */
+    private static void tune(CookiesPlugin plugin, World w) {
+        int view = Math.max(3, Math.min(32, plugin.getConfig().getInt("performance.view-distance", 8)));
+        int sim = Math.max(2, Math.min(32, plugin.getConfig().getInt("performance.simulation-distance", 5)));
+        if (w.getViewDistance() > view) w.setViewDistance(view);
+        if (w.getSimulationDistance() > sim) w.setSimulationDistance(sim);
+    }
+
+    /** Bauen mit Absicherung: schlägt es fehl, hängt niemand in einer Runde fest, die nie startet. */
+    private void build() {
+        try {
+            finishBuild();
+        } catch (RuntimeException ex) {
+            plugin.getLogger().log(java.util.logging.Level.SEVERE, "Map " + variant.name() + " konnte nicht gebaut werden", ex);
+            if (ready || destroyed) return;
+            if (switchFrom != null) switchFrom.switchFailed();
+            switchFrom = null;
+            plugin.games().buildFailed(this);
+        }
     }
 
     private void finishBuild() {
@@ -277,7 +305,7 @@ public final class Game {
         if (plugin.getConfig().getBoolean("holograms.waiting-lobby", true) && !privateGame) {
             Location l = lobbyLocation().add(0, 2.8, -6);
             lobbyHolo = de.crafterteam.cookies.lobby.Holograms.spawn(l);
-            lobbyHolo.text(Msg.mm(plugin.holograms().renderCycle()));
+            lobbyHolo.text(plugin.holograms().cycleText());
         }
         ready = true;
         plugin.getLogger().info("Map fertig: " + variant.name() + " (" + (System.currentTimeMillis() - t0) + " ms Bauzeit)");
@@ -326,6 +354,7 @@ public final class Game {
 
     /** Bot-Stärke dieser Runde (Abstimmung, sonst bots.difficulty). */
     public String botLevel() {
+        if (fixedBotLevel != null) return fixedBotLevel;
         Map<String, Integer> c = new HashMap<>();
         for (Map.Entry<UUID, String> e : botLevelVotes.entrySet()) if (snapshots.containsKey(e.getKey())) c.merge(e.getValue(), 1, Integer::sum);
         String def = plugin.getConfig().getString("bots.difficulty", "mittel");
@@ -411,6 +440,7 @@ public final class Game {
         } else {
             int bestVotes = votesFor(variant);
             for (Variant v : all) {
+                if (v.teams() * v.teamSize() < playerCount()) continue;   // passen nicht alle rein
                 int n = votesFor(v);
                 if (n > bestVotes) {
                     best = v;
@@ -424,18 +454,47 @@ public final class Game {
             return;
         }
         broadcast("<acc><bold>" + Msg.esc(best.name()) + "</bold> <mut>gewinnt die Abstimmung – die Map wird generiert …");
-        switchTarget = plugin.games().createFor(best);
-        switchTarget.switchFrom = this;
+        switchWait = 0;
+        try {
+            switchTarget = plugin.games().createFor(best);
+            switchTarget.switchFrom = this;
+        } catch (RuntimeException ex) {
+            plugin.getLogger().log(java.util.logging.Level.SEVERE, "Abgestimmte Map konnte nicht erstellt werden", ex);
+            switchFailed();
+        }
+    }
+
+    /** Die abgestimmte Map gibt es nicht → auf der aktuellen weiterspielen. */
+    void switchFailed() {
+        switchTarget = null;
+        switchWait = 0;
+        broadcast("<bad>Die gewählte Map konnte nicht geladen werden <mut>– es geht hier weiter: <txt>" + Msg.esc(variant.name()));
+    }
+
+    /** Lobby ist (fast) leer oder der Start wurde abgebrochen → alles auf Anfang, auch die Abstimmung. */
+    void resetLobby() {
+        if (state != State.WAITING && state != State.COUNTDOWN) return;
+        state = State.WAITING;
+        if (privateGame) return;
+        forced = false;
+        botStart = false;
+        waitSeconds = 0;
+        if (switchTarget != null || !votingDone) return;
+        votingDone = false;
+        for (Player p : players()) if (!isSpectator(p)) lobbyItems(p);
     }
 
     /** Alle Wartenden in die neue (abgestimmte) Runde umziehen. */
     void transferTo(Game ng) {
         if (destroyed) return;
         int left = Math.max(countdown, 10);
+        boolean wasForced = forced, wasBotStart = botStart;   // leave() setzt die leere Lobby zurück
         ng.votingDone = true;   // vor dem Umzug, damit das Abstimmungs-Item nicht mehr erscheint
         for (Player p : players()) {
             TeamColor c = chosen.get(p.getUniqueId());
             StartKit k = kits.get(p.getUniqueId());
+            Boolean bv = botVotes.get(p.getUniqueId());
+            String lv = botLevelVotes.get(p.getUniqueId());
             leaveGrace = true;
             try {
                 leave(p, false);
@@ -443,17 +502,20 @@ public final class Game {
                 leaveGrace = false;
             }
             ng.join(p);
-            Boolean bv = botVotes.get(p.getUniqueId());
             if (bv != null) ng.botVotes.put(p.getUniqueId(), bv);
+            if (lv != null) ng.botLevelVotes.put(p.getUniqueId(), lv);
             if (c != null && ng.teams.containsKey(c)) ng.chosen.put(p.getUniqueId(), c);
             if (k != null) ng.kits.put(p.getUniqueId(), k);
-            if (ng.contains(p)) ng.lobbyItems(p);
+            if (ng.contains(p) && !ng.isSpectator(p)) ng.lobbyItems(p);
         }
-        ng.votingDone = true;
-        ng.forced = forced;
-        ng.botStart = botStart;
-        ng.state = State.COUNTDOWN;
-        ng.countdown = left;
+        if (ng.playerCount() > 0) {
+            ng.forced = wasForced;
+            ng.botStart = wasBotStart;
+            ng.state = State.COUNTDOWN;
+            ng.countdown = left;
+        } else {
+            ng.votingDone = false;   // inzwischen alle weg → normale leere Lobby
+        }
         plugin.games().replaced(this, ng);
     }
 
@@ -519,6 +581,14 @@ public final class Game {
     public World world() { return world; }
     public State state() { return state; }
     public Variant variant() { return variant; }
+    /** Spieler + alle, die noch auf die fertige Map warten. */
+    int expected() {
+        if (ready) return playerCount();
+        int n = playerCount();
+        for (UUID id : pending) if (Bukkit.getPlayer(id) != null) n++;
+        return n;
+    }
+
     public int maxPlayers() { return variant.teams() * variant.teamSize(); }
 
     public int playerCount() {
@@ -660,9 +730,12 @@ public final class Game {
 
     void updateCubeLabel(TeamState t) {
         if (t.cubeLabel == null) return;
-        t.cubeLabel.text(Msg.mm(t.color.tag() + "<bold>Cube " + t.color.displayName() + "</bold>\n"
-                + Msg.bar(t.progress(), 20, "acc") + " <txt>" + t.percent() + "%"
-                + (t.queue > 0 ? "\n<mut>In Arbeit: <pri>" + t.queue + " Blöcke" : "")));
+        String text = t.color.tag() + "<bold>Cube " + t.color.displayName() + "</bold>\n"
+                + Msg.bar(t.filled / (double) t.cubeSize(), 20, "acc") + " <txt>" + t.filled * 100 / t.cubeSize() + "%"
+                + (t.queue > 0 ? "\n<mut>In Arbeit: <pri>" + t.queue + " Blöcke" : "");
+        if (text.equals(t.lastLabel)) return;
+        t.lastLabel = text;
+        t.cubeLabel.text(Msg.mm(text));
     }
 
     // ── Beitreten / Verlassen ────────────────────────────────────────
@@ -677,7 +750,7 @@ public final class Game {
         snapshots.put(p.getUniqueId(), PlayerSnapshot.capture(p));
         PlayerSnapshot.reset(p);
         p.setScoreboard(board);
-        if (state == State.RUNNING || state == State.ENDING || playerCount() >= maxPlayers() || (privateGame && !invited.contains(p.getUniqueId()))) {
+        if (state == State.RUNNING || state == State.ENDING || playerCount() > maxPlayers() || (privateGame && !invited.contains(p.getUniqueId()))) {
             spectate(p);
             return;
         }
@@ -726,6 +799,7 @@ public final class Game {
             }
         }
         spectatorItems(p);
+        features.showBossBar(p);
         p.teleport(new Location(world, 0.5, MapGenerator.Y + 18, 0.5));
         Msg.send(p, "<mut>Du schaust zu. <txt>Kompass<mut> = Spieler, <txt>Auge<mut> = Basen, <txt>Feder<mut> = Tempo. <dim>Die nächste Runde startet danach automatisch.");
     }
@@ -753,6 +827,7 @@ public final class Game {
         p.setCollidable(true);
         p.setCanPickupItems(true);
         p.removePotionEffect(PotionEffectType.NIGHT_VISION);
+        p.setFlySpeed(0.1f);
         for (Player o : Bukkit.getOnlinePlayers()) o.showPlayer(plugin, p);
     }
 
@@ -766,7 +841,7 @@ public final class Game {
     void disconnect(Player p) {
         TeamState t = team(p);
         int secs = plugin.getConfig().getInt("rejoin-seconds", 90);
-        if (state != State.RUNNING || t == null || secs <= 0) {
+        if (state != State.RUNNING || t == null || secs <= 0 || tutorial()) {
             leave(p, false);
             return;
         }
@@ -779,6 +854,7 @@ public final class Game {
         for (int left = cookies; left > 0; left -= 64) world.dropItemNaturally(p.getLocation(), new ItemStack(Items.COOKIE, Math.min(64, left)));
         rejoinInv.put(id, inv);
         rejoinTeam.put(id, t.color);
+        int token = rejoinToken.merge(id, 1, Integer::sum);
         leaveGrace = true;
         try {
             leave(p, false);
@@ -787,7 +863,8 @@ public final class Game {
         }
         broadcast(t.color.tag() + Msg.esc(p.getName()) + " <mut>hat die Verbindung verloren <dim>(" + secs + " s zum Zurückkommen)");
         Bukkit.getScheduler().runTaskLater(plugin, () -> {
-            if (rejoinTeam.remove(id) != null) {
+            // zwischendurch zurück und wieder weg → der neuere Abbruch hat seine eigene Frist
+            if (rejoinToken.getOrDefault(id, 0) == token && rejoinTeam.remove(id) != null) {
                 rejoinInv.remove(id);
                 if (state == State.RUNNING) checkTeamsLeft();
             }
@@ -813,13 +890,20 @@ public final class Game {
         p.showBossBar(t.bar);
         hideSpectatorsFrom(p);
         features.showBossBar(p);
+        plugin.levels().applyTabName(p);
         broadcast(t.color.tag() + Msg.esc(p.getName()) + " <ok>ist zurück!");
     }
 
     public void leave(Player p, boolean teleport) {
         UUID id = p.getUniqueId();
+        if (!snapshots.containsKey(id)) return;
+        p.closeInventory();   // offene Menüs dürfen nach der Runde nichts mehr auslösen
         PlayerSnapshot snap = snapshots.remove(id);
         if (snap == null) return;
+        votes.remove(id);
+        botVotes.remove(id);
+        botLevelVotes.remove(id);
+        trailAt.remove(id);
         TeamColor c = playerTeam.remove(id);
         chosen.remove(id);
         respawning.remove(id);
@@ -830,7 +914,7 @@ public final class Game {
             p.hideBossBar(t.bar);
             org.bukkit.scoreboard.Team st = board.getTeam(c.name());
             if (st != null) st.removeEntry(p.getName());
-            if (state == State.RUNNING && !leaveGrace) {
+            if (state == State.RUNNING && !leaveGrace && !tutorial()) {
                 plugin.stats().add(id, p.getName(), "losses", 1);
                 broadcast(c.tag() + Msg.esc(p.getName()) + " <mut>hat die Runde verlassen.");
             }
@@ -916,7 +1000,10 @@ public final class Game {
         try {
             tick();
         } catch (Throwable t) {
-            if (ticks % 200 == 0) plugin.getLogger().log(java.util.logging.Level.SEVERE, "Fehler in der Runde", t);
+            long now = System.currentTimeMillis();
+            if (now - lastErrorLog < 10_000) return;   // sofort melden, aber nicht jeden Tick
+            lastErrorLog = now;
+            plugin.getLogger().log(java.util.logging.Level.SEVERE, "Fehler in der Runde", t);
         }
     }
 
@@ -930,7 +1017,11 @@ public final class Game {
             return;
         }
         if (state == State.RUNNING && ticks % 4 == 0 && plugin.getConfig().getBoolean("cosmetics.trails", true) && !tutorial()) {
-            for (Player p : players()) if (team(p) != null && !respawning.contains(p.getUniqueId()) && p.getVelocity().lengthSquared() > 0.005) Cosmetic.playTrail(plugin, p);
+            for (Player p : players()) {
+                if (Cosmetic.selected(plugin, p, Cosmetic.Category.TRAIL) == null || team(p) == null || respawning.contains(p.getUniqueId())) continue;
+                Location now = p.getLocation(), before = trailAt.put(p.getUniqueId(), now);
+                if (before != null && before.getWorld() == now.getWorld() && before.distanceSquared(now) > 0.02) Cosmetic.playTrail(plugin, p);
+            }
         }
         if (state == State.RUNNING) {
             for (TeamState t : teams.values()) {
@@ -946,7 +1037,7 @@ public final class Game {
         if (ticks % 20 != 0) return;
         if (state == State.WAITING || state == State.COUNTDOWN) {
             tickMusic();
-            if (lobbyHolo != null && ticks % 200 == 0 && lobbyHolo.isValid()) lobbyHolo.text(Msg.mm(plugin.holograms().renderCycle()));
+            if (lobbyHolo != null && ticks % 200 == 0 && lobbyHolo.isValid()) lobbyHolo.text(plugin.holograms().cycleText());
         }
         switch (state) {
             case WAITING -> {
@@ -957,6 +1048,9 @@ public final class Game {
                         votingDone = true;
                         forced = true;
                         countdown = tutorial() ? 3 : plugin.getConfig().getInt("duel.countdown", 10);
+                    } else if (ready && ++waitSeconds > 40) {   // Gegner offline oder in einer anderen Runde
+                        waitSeconds = Integer.MIN_VALUE;
+                        plugin.games().cancelPrivate(this, "Dein Gegner ist nicht gekommen.");
                     }
                     actionbarAll("<mut>Warte auf deinen Gegner …");
                     break;
@@ -999,19 +1093,16 @@ public final class Game {
     private void tickCountdown() {
         int min = Math.max(1, plugin.getConfig().getInt("players.min", 2));
         if (playerCount() <= 0) {
-            state = State.WAITING;
-            forced = false;
+            resetLobby();
             return;
         }
         if (botStart && playerCount() < min && !botsEnabled()) {
-            state = State.WAITING;
-            forced = false;
-            botStart = false;
+            resetLobby();
             broadcast("<mut>Ohne Bots – warte auf weitere Spieler.");
             return;
         }
         if (!forced && playerCount() < min) {
-            state = State.WAITING;
+            resetLobby();
             broadcast("<bad>Zu wenige Spieler – Start abgebrochen.");
             return;
         }
@@ -1019,6 +1110,10 @@ public final class Game {
         if (!votingDone && countdown <= plugin.getConfig().getInt("voting.end-at", 20)) resolveVote();
         if (switchTarget != null && countdown <= 5) {
             actionbarAll("<mut>Die gewählte Map wird generiert …");
+            if (++switchWait > 90) {
+                plugin.games().discard(switchTarget);
+                switchFailed();
+            }
             return;   // warten, bis die neue Map fertig ist
         }
         countdown--;
@@ -1045,9 +1140,21 @@ public final class Game {
         List<Player> all = players();
         all.removeIf(p -> spectators.contains(p.getUniqueId()));
         java.util.Collections.shuffle(all);
+        fixedBotLevel = botLevel();
+        boolean fillBots = tutorial() || (botsEnabled() && !duel() && plugin.getConfig().getBoolean("bots.fill-empty-teams", true));
+        // Alle im selben Team und keine Bots? Dann gäbe es keinen Gegner → einer wechselt
+        Set<TeamColor> wanted = new HashSet<>();
+        for (Player p : all) wanted.add(chosen.get(p.getUniqueId()));
+        Player moved = !fillBots && all.size() > 1 && wanted.size() == 1 && !wanted.contains(null) ? all.getLast() : null;
         for (Player p : all) {
+            p.closeInventory();
             TeamColor c = chosen.get(p.getUniqueId());
-            if (c != null) assign(p, teams.get(c));
+            TeamState t = c == null ? null : teams.get(c);
+            if (t != null && p != moved && t.members.size() < variant.teamSize()) assign(p, t);
+        }
+        if (moved != null) {
+            assign(moved, teams.values().stream().min(Comparator.comparingInt(t -> t.members.size())).orElseThrow());
+            Msg.send(moved, "<mut>Alle wollten ins selbe Team – du spielst für " + team(moved).color.colored() + "<mut>.");
         }
         for (Player p : all) {
             if (playerTeam.containsKey(p.getUniqueId())) continue;
@@ -1289,16 +1396,17 @@ public final class Game {
                 p.addPotionEffect(new PotionEffect(PotionEffectType.REGENERATION, 60, 0, false, false, true));
             Player near = nearestEnemy(p);
             if (near != null) p.setCompassTarget(near.getLocation());
+            if (tutorial != null) continue;   // dort zeigt die Leiste das nächste Ziel
             p.sendActionBar(Msg.mm("<acc>🍪 " + Items.cookies(p) + " <dim>| <ok>Konto " + t.account + " <dim>| "
-                    + t.color.tag() + "Cube " + t.percent() + "%" + (t.queue > 0 ? " <dim>(+" + t.queue + ")" : "")));
+                    + t.color.tag() + (king() ? "Punkte " : "Cube ") + t.percent() + "%" + (t.queue > 0 ? " <dim>(+" + t.queue + ")" : "")));
         }
         if (limit > 0) {
             int left = limit - seconds;
             if (left == 300 || left == 60 || left == 10) broadcast("<acc>Noch " + (left >= 60 ? left / 60 + " Minute" + (left >= 120 ? "n" : "") : left + " Sekunden") + "!");
             if (left <= 0) {
                 TeamState best = teams.values().stream().filter(x -> !x.members.isEmpty() || !x.bots.isEmpty())
-                        .max(Comparator.comparingInt((TeamState x) -> x.filled).thenComparingInt(x -> x.account)).orElse(null);
-                end(best, "<mut>Zeit abgelaufen – der vollste Cube gewinnt.");
+                        .max(Comparator.comparingInt(this::score).thenComparingInt(x -> x.account)).orElse(null);
+                end(best, king() ? "<mut>Zeit abgelaufen – die meisten Punkte gewinnen." : "<mut>Zeit abgelaufen – der vollste Cube gewinnt.");
             }
         }
     }
@@ -1373,13 +1481,13 @@ public final class Game {
     }
 
     void updateBar(TeamState t) {
-        if (king()) {
-            t.bar.name(Msg.mm("<#FFD166><bold>👑 Königreich</bold> <txt>" + t.kingPoints + "/" + kingGoal() + " <dim>| <mut>Haltet die Mitte! <dim>| <mut>Konto: <ok>" + t.account));
-            t.bar.progress((float) Math.max(0, Math.min(1, t.progress())));
-            return;
+        String text = king()
+                ? "<#FFD166><bold>👑 Königreich</bold> <txt>" + t.kingPoints + "/" + kingGoal() + " <dim>| " + kingNote + " <dim>| <mut>Konto: <ok>" + t.account
+                : t.color.tag() + "<bold>Euer Cube</bold> <txt>" + t.percent() + "% <dim>| <mut>In Arbeit: <pri>" + t.queue + " <dim>| <mut>Konto: <ok>" + t.account;
+        if (!text.equals(t.lastBar)) {   // nur neu parsen & senden, wenn sich etwas geändert hat
+            t.lastBar = text;
+            t.bar.name(Msg.mm(text));
         }
-        t.bar.name(Msg.mm(t.color.tag() + "<bold>Euer Cube</bold> <txt>" + t.percent() + "% <dim>| <mut>In Arbeit: <pri>" + t.queue
-                + " <dim>| <mut>Konto: <ok>" + t.account));
         t.bar.progress((float) Math.max(0, Math.min(1, t.progress())));
     }
 
@@ -1511,12 +1619,19 @@ public final class Game {
         if (inside.size() == 1) {
             TeamState t = inside.iterator().next();
             t.kingPoints += plugin.getConfig().getInt("king.points-per-second", 2);
-            if (seconds % 5 == 0) for (Player o : members(t)) o.sendActionBar(Msg.mm("<#FFD166><bold>👑 Ihr haltet die Mitte!</bold> <txt>" + t.kingPoints + "/" + kingGoal()));
-            updateBar(t);
-            if (t.kingPoints >= kingGoal() && state == State.RUNNING) end(t, t.color.colored() + " <mut>regiert das <#FFD166>Keks-Königreich<mut>!");
-        } else if (inside.size() > 1 && seconds % 5 == 0) {
-            for (TeamState t : inside) for (Player o : members(t)) o.sendActionBar(Msg.mm("<bad><bold>⚔ Die Mitte ist umkämpft!"));
-        }
+            kingNote = t.color.colored() + " <mut>hält die Mitte";
+        } else kingNote = inside.isEmpty() ? "<mut>Die Mitte ist frei!" : "<bad>⚔ Mitte umkämpft!";
+        for (TeamState t : teams.values()) updateBar(t);
+        // Ziel auch prüfen, wenn die letzten Punkte aus Cube-Blöcken kamen
+        TeamState best = teams.values().stream().max(Comparator.comparingInt(this::score)).orElse(null);
+        if (best != null && best.kingPoints >= kingGoal() && state == State.RUNNING) end(best, best.color.colored() + " <mut>regiert das <#FFD166>Keks-Königreich<mut>!");
+    }
+
+    private String kingNote = "<mut>Haltet die Mitte!";
+
+    /** Wertung für Platzierung & Bestenliste: im Königreich die Punkte, sonst gefüllte Cube-Blöcke. */
+    int score(TeamState t) {
+        return king() ? t.kingPoints : t.filled;
     }
 
     /** Pro Tick: der Lehrling setzt bezahlte Blöcke in den Cube. */
@@ -1555,7 +1670,7 @@ public final class Game {
         updateBar(t);
         if (!t.halfAnnounced && t.progress() >= 0.5) {
             t.halfAnnounced = true;
-            broadcast(t.color.colored() + " <mut>hat den Cube schon <acc>zur Hälfte <mut>gefüllt!");
+            broadcast(t.color.colored() + (king() ? " <mut>hat schon <acc>die Hälfte <mut>der Punkte!" : " <mut>hat den Cube schon <acc>zur Hälfte <mut>gefüllt!"));
             for (Player p : members(t)) achieve(p, Achievement.HALF, 1);
         }
         if (t.filled >= t.cubeSize() && state == State.RUNNING) end(t, t.color.colored() + " <mut>hat den Cube komplett gefüllt!");
@@ -1619,6 +1734,7 @@ public final class Game {
         TeamState t = team(p);
         if (t == null || respawning.contains(p.getUniqueId())) return;
         respawning.add(p.getUniqueId());
+        p.closeInventory();   // Kekse am Mauszeiger zählen mit, kein Einkaufen als Toter
         Player killer = null;
         Long at = lastDamageAt.remove(p.getUniqueId());
         UUID killerId = lastDamager.remove(p.getUniqueId());
@@ -1694,6 +1810,8 @@ public final class Game {
     void end(TeamState win, String reason) {
         if (state == State.ENDING) return;
         state = State.ENDING;
+        respawning.clear();   // sonst überschreibt "Respawn in …" den Sieg-Titel
+        for (Player p : players()) p.closeInventory();
         winner = win == null ? null : win.color;
         features.stop();
         for (Bot b : bots) b.remove();
@@ -1721,17 +1839,17 @@ public final class Game {
         for (Player p : players()) {
             TeamState t = team(p);
             boolean won = win != null && t == win;
-            p.showTitle(Title.title(Msg.mm(win == null ? "<mut>Unentschieden" : won ? "<acc><bold>Gewonnen!" : "<bad><bold>Verloren"),
+            p.showTitle(Title.title(Msg.mm(win == null ? "<mut>Unentschieden" : t == null ? "<acc><bold>Runde vorbei" : won ? "<acc><bold>Gewonnen!" : "<bad><bold>Verloren"),
                     Msg.mm(win == null ? "" : "Team " + win.color.colored() + " <mut>gewinnt"),
                     Title.Times.times(Duration.ofMillis(300), Duration.ofSeconds(4), Duration.ofSeconds(1))));
-            (won ? de.crafterteam.cookies.util.Sfx.WIN : de.crafterteam.cookies.util.Sfx.LOSE).play(p);
+            (won || t == null ? de.crafterteam.cookies.util.Sfx.WIN : de.crafterteam.cookies.util.Sfx.LOSE).play(p);
             if (t != null && !tutorial()) {
                 if (won) {
                     quest(p, de.crafterteam.cookies.stats.Quests.Type.WIN, 1);
                     if (king()) plugin.stats().add(p.getUniqueId(), p.getName(), "king_wins", 1);
                     if (duel()) plugin.stats().add(p.getUniqueId(), p.getName(), "duel_wins", 1);
                 }
-                plugin.stats().add(p.getUniqueId(), p.getName(), won ? "wins" : "losses", 1);
+                if (win != null) plugin.stats().add(p.getUniqueId(), p.getName(), won ? "wins" : "losses", 1);
                 int[] rs = roundStats.get(p.getUniqueId());
                 plugin.levels().xp(p, (won ? 50 : 15) + (rs == null ? 0 : rs[3]));
                 p.setGameMode(GameMode.ADVENTURE);
@@ -1741,7 +1859,7 @@ public final class Game {
         }
         // Ranked: Platzierung nach Cube-Füllstand (Sieger immer Platz 1)
         List<TeamState> order = new ArrayList<>(teams.values());
-        order.sort(Comparator.comparingInt((TeamState t) -> t == win ? Integer.MIN_VALUE : -t.filled));
+        order.sort(Comparator.comparingInt((TeamState t) -> t == win ? Integer.MIN_VALUE : -score(t)));
         List<List<Player>> placement = new ArrayList<>();
         for (TeamState t : order) placement.add(members(t));
         String eloKey = duel() ? "duel_elo" : "elo";
@@ -1831,7 +1949,7 @@ public final class Game {
         List<String> lines = new ArrayList<>();
         lines.add("<dim>━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
         lines.add("  <logo> <dim>| <mut>Ergebnis");
-        teams.values().stream().sorted(Comparator.comparingInt((TeamState t) -> -t.filled)).forEach(t ->
+        teams.values().stream().sorted(Comparator.comparingInt((TeamState t) -> -score(t))).forEach(t ->
                 lines.add("  " + t.color.colored() + " <txt>" + t.percent() + "% <dim>" + Msg.bar(t.progress(), 12, "acc")));
         UUID mvp = null;
         int best = -1;
@@ -2075,8 +2193,15 @@ public final class Game {
         Location fallback = Bukkit.getWorlds().getFirst().getSpawnLocation();
         for (Player p : world.getPlayers()) p.teleport(fallback);
         File folder = world.getWorldFolder();
+        world.removePluginChunkTickets(plugin);
         if (!Bukkit.unloadWorld(world, false)) {
-            plugin.getLogger().warning("Welt " + world.getName() + " konnte nicht entladen werden.");
+            if (!plugin.isEnabled()) return;
+            // z. B. gerade respawnender Spieler → gleich noch einmal versuchen, sonst bleibt die Welt im Speicher
+            Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                for (Player p : world.getPlayers()) p.teleport(fallback);
+                if (Bukkit.unloadWorld(world, false)) Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> deleteFolder(folder));
+                else plugin.getLogger().warning("Welt " + world.getName() + " konnte nicht entladen werden.");
+            }, 100L);
             return;
         }
         if (plugin.isEnabled()) Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> deleteFolder(folder));
@@ -2109,9 +2234,9 @@ public final class Game {
             case COUNTDOWN -> lines.add("<mut>Start in <acc><bold>" + countdown + " s");
             case RUNNING, ENDING -> {
                 int left = Math.max(0, timeLimitSeconds() - seconds);
-                lines.add("<mut>Restzeit <txt><bold>" + String.format("%02d:%02d", left / 60, left % 60));
+                if (timeLimitSeconds() > 0) lines.add("<mut>Restzeit <txt><bold>" + String.format("%02d:%02d", left / 60, left % 60));
                 lines.add("  ");
-                teams.values().stream().sorted(Comparator.comparingInt((TeamState t) -> -t.filled)).forEach(t ->
+                teams.values().stream().sorted(Comparator.comparingInt((TeamState t) -> -score(t))).forEach(t ->
                         lines.add(t.color.tag() + "■ <txt>" + t.color.displayName() + " <dim>" + Msg.bar(t.progress(), 8, "acc") + " <txt>" + t.percent() + "%"
                                 + (t.members.isEmpty() && t.bots.isEmpty() ? " <bad>✘" : !t.bots.isEmpty() && t.members.isEmpty() ? " <dim>[Bot]" : "")));
             }
@@ -2121,12 +2246,14 @@ public final class Game {
         if (footer != null && !footer.isBlank()) lines.add(footer);
         boolean resized = lines.size() != lastLines;
         for (int i = 0; i < lines.size(); i++) {
+            if (!resized && lines.get(i).equals(boardLines[i])) continue;   // unveränderte Zeilen nicht neu senden
             Score s = sidebar.getScore("l" + i);
             if (resized || !s.isScoreSet()) s.setScore(lines.size() - i);
             s.customName(Msg.mm(lines.get(i)));
         }
         for (int i = lines.size(); i < lastLines; i++) board.resetScores("l" + i);
         lastLines = lines.size();
+        boardLines = lines.toArray(String[]::new);
     }
 
     public int secondsPlayed() {

@@ -39,6 +39,7 @@ maps:
   - {name: 'Keks-Rush 4x1', theme: candy, teams: 4, team-size: 1, mode: rush}
   - {name: 'Winter-Rush 2x2', theme: winter, teams: 2, team-size: 2, mode: rush}
   - {name: 'Königreich 4x2', theme: baeckerei, teams: 4, team-size: 2, mode: koenig}
+maps-version: 1           # nicht ändern (merkt sich, dass neue Maps schon übernommen wurden)
 
 players:
   min: 2
@@ -240,6 +241,7 @@ report:
   bungeesystem: true      # false = nur Teammitglieder auf diesem Server informieren
   command: report         # Name des BungeeSystem-Befehls
   cooldown-seconds: 60
+  keep-days: 14           # ältere Replays werden beim Start gelöscht (0 = nie)
   reasons: [Hacking, Teaming, Bugusing, Beleidigung, Spam, Sonstiges]   # wie im BungeeSystem (report.reasons)
 
 # Map-Editor (/cookies editor)
@@ -327,3 +329,8 @@ anticheat:
   enabled: true
   threshold: 3
   cooldown-minutes: 5
+
+# ── Performance ─────────────────────────────────────────────────────
+performance:
+  view-distance: 8        # Sichtweite in den Cookies-Welten (Chunks)
+  simulation-distance: 5  # so weit um Spieler wird getickt

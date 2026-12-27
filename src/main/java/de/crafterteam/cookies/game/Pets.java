@@ -47,15 +47,15 @@ public final class Pets {
     }
 
     private void tick() {
-        for (UUID id : new java.util.ArrayList<>(pets.keySet())) {
-            Player p = Bukkit.getPlayer(id);
-            if (p == null || !wants(p)) remove(id);
+        if (!plugin.getConfig().getBoolean("cosmetics.pets", true)) {
+            if (!pets.isEmpty()) stop();
+            return;
         }
-        if (!plugin.getConfig().getBoolean("cosmetics.pets", true)) return;
+        java.util.Set<UUID> keep = new java.util.HashSet<>();
         for (Game g : plugin.games().all()) {
             for (Player p : g.players()) {
-                if (!wants(p)) continue;
                 Cosmetic c = Cosmetic.selected(plugin, p, Cosmetic.Category.PET);
+                if (c == null || !visible(g, p)) continue;
                 LivingEntity pet = pets.get(p.getUniqueId());
                 if (pet != null && (kind.get(p.getUniqueId()) != c || !pet.isValid() || !pet.getWorld().equals(p.getWorld()))) {
                     remove(p.getUniqueId());
@@ -67,15 +67,16 @@ public final class Pets {
                     pets.put(p.getUniqueId(), pet);
                     kind.put(p.getUniqueId(), c);
                 }
+                keep.add(p.getUniqueId());
                 follow(p, pet, c == Cosmetic.PET_BEE);
             }
         }
+        if (pets.size() > keep.size())
+            for (UUID id : new java.util.ArrayList<>(pets.keySet())) if (!keep.contains(id)) remove(id);
     }
 
-    private boolean wants(Player p) {
-        Game g = plugin.games().get(p);
-        if (g == null || g.isSpectator(p) || p.isInvisible() || p.getGameMode() == GameMode.SPECTATOR || g.respawning.contains(p.getUniqueId())) return false;
-        return Cosmetic.selected(plugin, p, Cosmetic.Category.PET) != null;
+    private static boolean visible(Game g, Player p) {
+        return !g.isSpectator(p) && !p.isInvisible() && p.getGameMode() != GameMode.SPECTATOR && !g.respawning.contains(p.getUniqueId());
     }
 
     private void remove(UUID id) {

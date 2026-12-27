@@ -26,6 +26,8 @@ public final class Machine {
     int storedBlocks;
     int level = 1;                       // Ausbau: Stufe 2 = +50 %, Stufe 3 = +100 %
     private TextDisplay label;
+    private final java.util.Set<Block> blockSet = new java.util.HashSet<>();
+    private String lastLabel;
 
     Machine(MachineType type, TeamState owner, Block origin) {
         this.type = type;
@@ -33,6 +35,7 @@ public final class Machine {
         this.origin = origin;
         this.plan = type.parts();
         for (MachineType.Part p : plan) blocks.add(origin.getRelative(p.x(), p.y(), p.z()));
+        blockSet.addAll(blocks);
         Location l = origin.getLocation().add(0.5, type.height() + 0.6, 0.5);
         label = l.getWorld().spawn(l, TextDisplay.class, td -> {
             td.setBillboard(Display.Billboard.CENTER);
@@ -46,7 +49,7 @@ public final class Machine {
     }
 
     public boolean contains(Block b) {
-        return blocks.contains(b);
+        return blockSet.contains(b);
     }
 
     /** Pro Tick: Aufbau-Animation. */
@@ -66,7 +69,7 @@ public final class Machine {
             origin.getWorld().playSound(origin.getLocation(), Sound.BLOCK_ANVIL_USE, 0.6f, 1.5f);
             updateLabel();
         } else {
-            label.text(Msg.mm("<mut>" + type.displayName() + " <dim>baut auf … <txt>" + (placed * 100 / plan.size()) + "%"));
+            setLabel("<mut>" + type.displayName() + " <dim>baut auf … <txt>" + (placed * 100 / plan.size()) + "%");
         }
     }
 
@@ -81,18 +84,26 @@ public final class Machine {
         }
         prodAcc += speed;
         if (prodAcc < type.interval()) return;
-        prodAcc -= type.interval();
         int amount = (int) Math.round(type.amount() * (1 + 0.5 * (level - 1)));
-        if (stored < cap) stored = Math.min(cap, stored + amount);
-        if (Math.random() < type.blockChance() && storedBlocks < 8) storedBlocks++;
+        while (prodAcc >= type.interval()) {   // schnelle Maschinen schaffen mehrere Durchgänge pro Sekunde
+            prodAcc -= type.interval();
+            if (stored < cap) stored = Math.min(cap, stored + amount);
+            if (Math.random() < type.blockChance() && storedBlocks < 8) storedBlocks++;
+        }
         origin.getWorld().spawnParticle(Particle.HAPPY_VILLAGER, origin.getLocation().add(0.5, type.height(), 0.5), 4, 0.4, 0.3, 0.4, 0);
         updateLabel();
     }
 
     void updateLabel() {
         if (!built()) return;
-        label.text(Msg.mm(owner.color.tag() + "<bold>" + type.displayName() + "</bold> <acc>" + "★".repeat(level) + "\n<acc>🍪 " + stored
-                + (storedBlocks > 0 ? " <choc>▣ " + storedBlocks : "") + (stored == 0 ? "" : "\n<dim>Einsammeln: hinlaufen")));
+        setLabel(owner.color.tag() + "<bold>" + type.displayName() + "</bold> <acc>" + "★".repeat(level) + "\n<acc>🍪 " + stored
+                + (storedBlocks > 0 ? " <choc>▣ " + storedBlocks : "") + (stored == 0 ? "" : "\n<dim>Einsammeln: hinlaufen"));
+    }
+
+    private void setLabel(String text) {
+        if (text.equals(lastLabel)) return;
+        lastLabel = text;
+        label.text(Msg.mm(text));
     }
 
     /** Preis für die nächste Ausbaustufe (-1 = max). */

@@ -66,6 +66,7 @@ public final class Reports {
 
     public void start() {
         Bukkit.getScheduler().runTaskTimer(plugin, this::record, 2L, 2L);
+        prune();
         Bukkit.getMessenger().registerOutgoingPluginChannel(plugin, BUNGEE_CHANNEL);
     }
 
@@ -149,6 +150,12 @@ public final class Reports {
         for (int i = 5; i < frames.size(); i++) {
             Frame a = frames.get(i - 5), b = frames.get(i);
             if (b.tick() - a.tick() > 11) continue;
+            boolean jump = false;   // Enderperle, Respawn, Teleport: kein Tempo-Cheat
+            for (int k = i - 4; k <= i && !jump; k++) {
+                double jx = frames.get(k).x() - frames.get(k - 1).x(), jz = frames.get(k).z() - frames.get(k - 1).z();
+                jump = jx * jx + jz * jz > 16;
+            }
+            if (jump) continue;
             double dx = b.x() - a.x(), dz = b.z() - a.z();
             maxAvg = Math.max(maxAvg, Math.sqrt(dx * dx + dz * dz) * 2);
         }
@@ -164,8 +171,30 @@ public final class Reports {
         return out;
     }
 
+    private long lastId;
+
+    /** Kurze, eindeutige ID – auch wenn zwei Meldungen in derselben Sekunde kommen. */
+    private String newId() {
+        long n = System.currentTimeMillis() / 1000 % 60_466_176L;
+        if (n <= lastId && lastId - n < 1000) n = lastId + 1;
+        lastId = n;
+        return Long.toString(n, 36);
+    }
+
+    /** Alte Replays löschen (report.keep-days). */
+    private void prune() {
+        int days = plugin.getConfig().getInt("report.keep-days", 14);
+        if (days <= 0) return;
+        Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
+            File[] old = dir.listFiles((d, n) -> n.endsWith(".rep"));
+            if (old == null) return;
+            long limit = System.currentTimeMillis() - days * 86_400_000L;
+            for (File f : old) if (f.lastModified() < limit) f.delete();
+        });
+    }
+
     private void autoReport(Player target, Track t, List<String> flags) {
-        String id = Long.toString(System.currentTimeMillis() / 1000 % 60_466_176L, 36);
+        String id = newId();
         List<Frame> frames = new ArrayList<>(t.frames);
         List<Event> events = new ArrayList<>(t.events);
         List<String> analysis = analyze(frames, events);
@@ -218,7 +247,7 @@ public final class Reports {
         }
         cooldown.put(reporter.getUniqueId(), now);
         Track t = tracks.get(target.getUniqueId());
-        String id = Long.toString(now / 1000 % 60_466_176L, 36);   // kurz & eindeutig genug
+        String id = newId();
         List<Frame> frames = t == null ? List.of() : new ArrayList<>(t.frames);
         List<Event> events = t == null ? List.of() : new ArrayList<>(t.events);
         String world = t == null ? target.getWorld().getName() : t.world;
@@ -263,8 +292,8 @@ public final class Reports {
         }
         double maxReach = 0;
         int hits = 0;
-        int[] perSecond = new int[100000];
         int first = frames.getFirst().tick();
+        int[] perSecond = new int[Math.max(0, frames.getLast().tick() - first) / 10 + 2];
         int maxCps = 0;
         for (Event e : events) {
             if (e.type() != 0) continue;
@@ -279,7 +308,7 @@ public final class Reports {
         for (Frame f : frames) {
             if (prev != null && f.tick() - prev.tick() <= 2) {
                 double dx = f.x() - prev.x(), dz = f.z() - prev.z();
-                maxSpeed = Math.max(maxSpeed, Math.sqrt(dx * dx + dz * dz) * 10);   // Blöcke/s
+                if (dx * dx + dz * dz <= 16) maxSpeed = Math.max(maxSpeed, Math.sqrt(dx * dx + dz * dz) * 10);   // Blöcke/s
                 double dyaw = Math.abs(((f.yaw() - prev.yaw()) % 360 + 540) % 360 - 180);
                 maxSnap = Math.max(maxSnap, dyaw);
                 boolean rising = f.y() >= prev.y() - 0.05;

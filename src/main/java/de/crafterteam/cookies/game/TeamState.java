@@ -7,7 +7,6 @@ import org.bukkit.entity.Villager;
 
 import java.util.ArrayList;
 import java.util.EnumMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -18,7 +17,7 @@ public final class TeamState {
 
     final TeamColor color;
     final MapGenerator.Base base;
-    final Set<UUID> members = new LinkedHashSet<>();
+    final Set<UUID> members = java.util.concurrent.ConcurrentHashMap.newKeySet();   // Chat liest asynchron
     final Map<Upgrade, Integer> upgrades = new EnumMap<>(Upgrade.class);
     final List<Machine> machines = new ArrayList<>();
     int account;          // Team-Konto (Bankier)
@@ -36,6 +35,7 @@ public final class TeamState {
     long shieldReadyAt;                           // Schild-Cooldown
     boolean bounty;                               // Kopfgeld (führendes Team)
     int comebackTicks;
+    String lastBar, lastLabel;                    // zuletzt gesendete Texte (nur Änderungen senden)
     final List<int[]> history = new ArrayList<>();   // {Sekunde, Zelle, +1/-1} fürs Sieg-Replay
     final List<Bot> bots = new ArrayList<>();        // Bot-Mitspieler
 

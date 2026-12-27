@@ -102,7 +102,14 @@ public class Gui implements InventoryHolder {
 
     // ── Item-Helfer ──────────────────────────────────────────────────
 
+    private static final Map<Material, ItemStack> PANES = new HashMap<>();
+
+    /** Rahmen-Scheiben werden nur einmal gebaut (jedes Menü braucht bis zu 54 davon). */
     public static ItemStack pane(Material m) {
+        return PANES.computeIfAbsent(m, Gui::buildPane).clone();
+    }
+
+    private static ItemStack buildPane(Material m) {
         ItemStack it = new ItemStack(m);
         it.editMeta(meta -> {
             meta.displayName(Msg.item(" "));

@@ -33,6 +33,7 @@ public final class Holograms implements Listener {
         final double x, y, z;
         final String type;
         TextDisplay entity;
+        net.kyori.adventure.text.Component shown;
 
         Holo(String world, double x, double y, double z, String type) {
             this.world = world;
@@ -128,8 +129,14 @@ public final class Holograms implements Listener {
         for (Holo h : holos) {
             Location l = h.loc();
             if (l == null || !l.getWorld().isChunkLoaded(l.getBlockX() >> 4, l.getBlockZ() >> 4)) continue;
-            if (h.entity == null || !h.entity.isValid()) h.entity = spawn(l);
-            h.entity.text(Msg.mm(render(h.type.equals("cycle") ? CYCLE.get(cycle) : h.type)));
+            if (h.entity == null || !h.entity.isValid()) {
+                h.entity = spawn(l);
+                h.shown = null;
+            }
+            net.kyori.adventure.text.Component text = h.type.equals("cycle") ? cycleText() : text(h.type);
+            if (text == h.shown) continue;
+            h.shown = text;
+            h.entity.text(text);
         }
     }
 
@@ -189,8 +196,23 @@ public final class Holograms implements Listener {
         return sb.toString();
     }
 
+    private record Cached(net.kyori.adventure.text.Component text, String raw, long at) {}
+
+    private final java.util.Map<String, Cached> cache = new java.util.HashMap<>();
+
+    /** Fertiger Text, höchstens alle 10 s neu sortiert (und nur neu geparst, wenn sich etwas geändert hat). */
+    private net.kyori.adventure.text.Component text(String type) {
+        long now = System.currentTimeMillis();
+        Cached c = cache.get(type);
+        if (c != null && now - c.at() < 10_000) return c.text();
+        String raw = render(type);
+        Cached next = new Cached(c != null && c.raw().equals(raw) ? c.text() : Msg.mm(raw), raw, now);
+        cache.put(type, next);
+        return next.text();
+    }
+
     /** Für die Wartelobby: wechselnder Typ. */
-    public String renderCycle() {
-        return render(CYCLE.get(cycle));
+    public net.kyori.adventure.text.Component cycleText() {
+        return text(CYCLE.get(cycle));
     }
 }

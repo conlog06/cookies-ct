@@ -26,6 +26,27 @@ Pro Runde eine frisch generierte **Landschaft** (kein Himmel, kein Void):
 - Landschaften: **Sommerwiese**, **Kirschblütental**, **Lebkuchendorf** (Schnee) · Varianten in `maps`
 - Die Map wird asynchron generiert – kein Lag für laufende Runden.
 
+## Neu in 1.5.2 – Bugfixes & Performance
+**Behoben**
+- **Keks-Duell** startete nie: Der letzte freie Platz einer Runde wurde immer zum Zuschauer.
+- **Bots** liefen im Kreis oder über Mauern und kamen manchmal nicht wieder.
+- **Gewitter-Event** hatte kein Unwetter, die Keks-Kiste konnte Kekse verschlucken, der Meteor traf eigene Maps falsch.
+- **Keks-Königreich:** Zeitablauf, Platzierung und Scoreboard rechnen jetzt mit Punkten statt Cube-Blöcken.
+- **Abstimmung:** keine Map mehr, auf die nicht alle passen; nach Abbruch oder leerer Lobby beginnt sie neu.
+- **Lobbys** laufen nach der Runde nicht mehr über; volle Lobbys lassen sich nicht mehr per Menü betreten.
+- **Niederlagen:** Unentschieden und Tutorial zählen nicht mehr als Niederlage.
+- **Hängende Runden:** Kommt der Duell-Gegner nicht oder schlägt der Map-Bau fehl, bleibt niemand mehr stecken.
+- **Rejoin:** Der zweite Verbindungsabbruch bekommt wieder die volle Zeit.
+- Netherstern per Zahlentaste verschiebbar, Flugtempo nach dem Zuschauen, schnelle Maschinen verloren Kekse, Enderperlen galten als Tempo-Cheat, gleiche Replay-IDs.
+- Ältere Configs bekommen fehlende Spielmodi (Rush, Königreich) einmalig in die Map-Liste.
+- MySQL-Zugangsdaten vom Turnier-Plugin landen nicht mehr in der eigenen `config.yml`.
+
+**Schneller**
+- Scoreboard, Bossbars, Cube- und Maschinen-Anzeigen senden nur noch Änderungen; Bestenlisten werden höchstens alle 10 s sortiert.
+- Wartelobbys entstehen nacheinander statt gleichzeitig; Sicht- und Simulationsweite einstellbar (`performance`).
+- Statistiken werden im Hintergrund und ohne halbe Dateien gespeichert; eine beschädigte `stats.yml` wird gesichert.
+- Die Webseite lädt Daten nur bei Aufruf; alte Replays werden nach 14 Tagen gelöscht (`report.keep-days`).
+
 ## Neu in 1.5.0
 1. **Map-Events:** *Keks-Kiste* (landet am Fallschirm, wer sie zuerst öffnet, räumt ab) und *Gewitter* (Blitze legen Maschinen 20 s lahm).
 2. **Klassen** (Lobby-Slot 4, `/cookies klasse`): Sammler (Keks-Magnet), Dieb (+50 % klauen, Alarm später), Baumeister (Gratis-Wolle), Wächter (Diebe bekommen nur die Hälfte, Resistenz an der Basis).

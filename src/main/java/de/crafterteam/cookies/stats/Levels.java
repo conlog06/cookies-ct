@@ -48,6 +48,7 @@ public final class Levels {
                     Title.Times.times(Duration.ofMillis(200), Duration.ofSeconds(2), Duration.ofMillis(500))));
             p.playSound(p.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 0.8f, 1.2f);
             Msg.send(p, "<acc>Level-Up! <txt>Level " + after + " <dim>– " + title(after));
+            if (plugin.games().get(p) != null) applyTabName(p);
         }
     }
 
